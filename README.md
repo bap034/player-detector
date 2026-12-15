@@ -24,8 +24,18 @@ Open the page, drop in a game video (or use *Open video…*), and mark each poin
 Rules: points never overlap; a pull inside a finished point is refused; a goal after a point that already
 ended is refused (it almost always means a missed pull). A point can stay open (no goal yet).
 
+Click a point's start or end time in the list to jump to it; click elsewhere on the row to jump to its start.
+
 Marks autosave in the browser (localStorage, keyed by file name and size), so reopening the same file
-resumes. **Export JSON** / **Export CSV** to keep or share them; **Import points…** loads a JSON export back.
+resumes. **Export JSON** / **Export CSV** to keep or share them.
+
+**Import points…** loads a JSON export back. The export names the video it was marked on (name, size and
+length), since the video itself is never saved:
+
+- Imported before any video is open, the points are held and listed, and the page says which file to open.
+  Opening that file attaches them (replacing anything this browser had saved for it; `z` brings that back).
+- If the open video's name or size differs from the one the points were marked on, the page asks before
+  using them.
 
 Planned next: suggest pulls automatically (both lines standing still on their goal lines), then find a
 chosen player within each point starting from the pull, then cut per-point clips in the browser.

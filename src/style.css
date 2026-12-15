@@ -55,6 +55,10 @@ aside { width: 430px; border-left: 1px solid var(--line); padding: 10px; overflo
 #points tr.selected td { background: #222b38; }
 #points tr.current td:first-child { box-shadow: inset 3px 0 var(--point); }
 #points td.open { color: var(--open); }
+#points td.time { cursor: pointer; }
+#points td.time:hover { color: var(--accent); text-decoration: underline; }
+#import-hint { background: #2a2410; border: 1px solid var(--open); border-radius: 6px; padding: 8px 12px; margin: 4px 0 12px; }
+#import-hint code { font-size: 13px; }
 #points input { width: 100%; }
 #points button { padding: 2px 7px; font-size: 12px; }
 

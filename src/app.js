@@ -14,6 +14,7 @@ let redoStack = [];
 let selectedId = null;
 let storageKey = null;
 let objectUrl = null;
+let pendingImport = null;   // points imported before their video was opened
 
 // ---- status ----
 
@@ -92,17 +93,52 @@ function openVideo(file) {
         restored = null;
       }
     }
-    doc = restored ? {...restored, video: videoInfo} : M.createDocument({video: videoInfo});
+    const imported = pendingImport ? doc : null;   // the held points, with any edits made before the video opened
+    const fromBrowser = restored ? {...restored, video: videoInfo} : M.createDocument({video: videoInfo});
     undoStack = [];
     redoStack = [];
     selectedId = null;
+    let message = restored ? `Restored ${fromBrowser.points.length} saved point(s) for ${file.name}` : `Loaded ${file.name} (${M.formatTime(video.duration)})`;
+    doc = fromBrowser;
+    pendingImport = null;
+    renderImportHint();
+    if (imported && confirmVideo(imported.video, videoInfo, 'Use the imported points for it anyway?')) {
+      if (restored?.points.length) undoStack.push(fromBrowser);   // z brings back what this browser had saved
+      doc = {...imported, video: videoInfo};
+      save();
+      message = `Imported ${doc.points.length} point(s) for ${file.name}` +
+        (restored?.points.length ? ` (replacing ${restored.points.length} saved here; z to undo)` : '');
+    }
     for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv']) $(id).disabled = false;
     render();
-    say(restored ? `Restored ${doc.points.length} saved point(s) for ${file.name}` : `Loaded ${file.name} (${M.formatTime(video.duration)})`);
+    say(message);
   };
   video.onerror = () => {
     say(`This browser cannot play ${file.name}. Try Chrome or Safari, or an H.264/HEVC .mp4.`, {error: true});
   };
+}
+
+/** True when the points' video is the open one, or the user accepts the mismatch. */
+function confirmVideo(marked, open, question) {
+  const comparison = M.compareVideo(marked, open);
+  if (comparison === 'match' || comparison === 'unknown') return true;
+  const why = comparison === 'resized'
+    ? `These points were marked on ${M.describeVideo(marked)}, but the open file with that name is ${M.formatBytes(open.size)}, so it may be a different cut.`
+    : `These points were marked on ${M.describeVideo(marked)}, but the open video is ${M.describeVideo(open)}.`;
+  return window.confirm(`${why}\n\n${question}`);
+}
+
+function renderImportHint() {
+  const hint = $('import-hint');
+  hint.hidden = !pendingImport;
+  if (!pendingImport) return;
+  hint.replaceChildren();
+  const count = pendingImport.points.length;
+  const lead = document.createElement('strong');
+  lead.textContent = `Imported ${count} point${count === 1 ? '' : 's'}. Now open the video they were marked on:`;
+  const name = document.createElement('code');
+  name.textContent = M.describeVideo(pendingImport.video);
+  hint.append(lead, document.createElement('br'), name);
 }
 
 function seek(seconds) {
@@ -214,10 +250,20 @@ function renderList() {
       point.end_s === null ? 'open' : M.formatTime(point.end_s),
       point.end_s === null ? '' : M.formatTime(point.end_s - point.start_s),
     ];
+    const cellTimes = [null, point.start_s, point.end_s, null];
     cells.forEach((text, column) => {
       const cell = document.createElement('td');
       cell.textContent = text;
       if (column === 2 && point.end_s === null) cell.className = 'open';
+      if (cellTimes[column] !== null) {
+        cell.className = 'time';
+        cell.title = `Go to ${column === 1 ? 'start' : 'end'}`;
+        cell.addEventListener('click', event => {
+          event.stopPropagation();
+          select(point.id, {seekTo: false});
+          seek(cellTimes[column]);
+        });
+      }
       row.append(cell);
     });
     const noteCell = document.createElement('td');
@@ -288,10 +334,21 @@ $('import-file').addEventListener('change', async event => {
   if (!file) return;
   try {
     const imported = M.fromExport(JSON.parse(await file.text()));
-    if (doc.video && imported.video && imported.video.name !== doc.video.name) {
-      say(`Note: these points were marked on ${imported.video.name}`);
+    if (!video.duration) {
+      // No video yet: hold the points, show them, and say which file to open.
+      pendingImport = imported;
+      doc = imported;
+      selectedId = null;
+      renderImportHint();
+      render();
+      say(`Open ${imported.video?.name ?? 'the video'} to review these points`);
+      return;
     }
-    commit({...imported, video: doc.video ?? imported.video}, `Imported ${imported.points.length} point(s)`);
+    if (!confirmVideo(imported.video, doc.video, 'Replace the open video\'s points with them anyway?')) {
+      say('Import cancelled');
+      return;
+    }
+    commit({...imported, video: doc.video}, `Imported ${imported.points.length} point(s) (z to undo)`);
   } catch (problem) {
     say(`Import failed: ${problem.message}`, {error: true});
   }

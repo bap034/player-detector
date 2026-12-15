@@ -132,3 +132,25 @@ test('import refuses other files and overlapping points', () => {
   bad.points[1].start_s = 100;
   assert.throws(() => M.fromExport(bad), /Inside point 1/);
 });
+
+test('compareVideo tells which video points belong to', () => {
+  const marked = {name: 'game.mp4', size: 100, duration_s: 10};
+  assert.equal(M.compareVideo(marked, {name: 'game.mp4', size: 100}), 'match');
+  assert.equal(M.compareVideo({name: 'game.mp4', size: null}, {name: 'game.mp4', size: 100}), 'match');
+  assert.equal(M.compareVideo(marked, {name: 'game.mp4', size: 99}), 'resized');
+  assert.equal(M.compareVideo(marked, {name: 'other.mp4', size: 100}), 'different');
+  assert.equal(M.compareVideo(null, {name: 'game.mp4'}), 'unknown');
+});
+
+test('videos are described by name, size and length', () => {
+  assert.equal(M.describeVideo({name: 'game.mp4', size: 1234567890, duration_s: 5400}), 'game.mp4 (1.2 GB, 1:30:00)');
+  assert.equal(M.describeVideo({name: 'clip.mp4', size: 512, duration_s: null}), 'clip.mp4 (512 B)');
+  assert.equal(M.describeVideo({name: 'x.mp4', size: 45600000}), 'x.mp4 (46 MB)');
+  assert.equal(M.describeVideo(null), 'an unnamed video');
+});
+
+test('an export names its video, so an import can ask for it', () => {
+  const data = M.toExport(marked(), '');
+  assert.deepEqual(data.video, {name: 'game.mp4', size: 123, duration_s: 3600});
+  assert.deepEqual(M.fromExport(data).video, data.video);
+});

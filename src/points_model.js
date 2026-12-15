@@ -118,6 +118,41 @@ export function pointNumber(document, id) {
   return sorted(document.points).findIndex(point => point.id === id) + 1;
 }
 
+// ---- which video a document belongs to ----
+
+/**
+ * Compare the video a document was marked on with the one open now.
+ *   'match'     same name, and same size when both sizes are known
+ *   'resized'   same name, different size (re-exported or a different cut)
+ *   'different' different name
+ *   'unknown'   the document names no video
+ */
+export function compareVideo(expected, actual) {
+  if (!expected?.name) return 'unknown';
+  if (!actual?.name || expected.name !== actual.name) return 'different';
+  if (expected.size == null || actual.size == null || expected.size === actual.size) return 'match';
+  return 'resized';
+}
+
+export function formatBytes(bytes) {
+  if (bytes == null || !Number.isFinite(bytes)) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return `${unit ? value.toFixed(value < 10 ? 1 : 0) : value} ${units[unit]}`;
+}
+
+/** "game.mp4 (1.2 GB, 1:30:00)" */
+export function describeVideo(video) {
+  if (!video?.name) return 'an unnamed video';
+  const details = [formatBytes(video.size), video.duration_s ? formatTime(video.duration_s) : ''].filter(Boolean);
+  return details.length ? `${video.name} (${details.join(', ')})` : video.name;
+}
+
 // ---- time text ----
 
 export function formatTime(seconds, {millis = false} = {}) {
