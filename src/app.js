@@ -3,6 +3,8 @@
 import * as M from './points_model.js';
 import {suggestPulls} from './pull_detector.js';
 import {scanVideo} from './scanner.js';
+import {speedNote, speedTable} from './scan_speeds.js';
+import {attachToggle} from './toggle.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -18,7 +20,8 @@ let storageKey = null;
 let objectUrl = null;
 let scan = null;            // {pan, duration_s, dismissed: [time_s]} for the open video, or null
 let scanAbort = null;
-const SUGGESTION_MATCH_SECONDS = 10;   // a point starting this close to a suggestion has handled it
+const SUGGESTION_MATCH_SECONDS = 10;
+const MIN_COVERAGE = 0.8;              // below this share of measured seconds, warn that pulls may be missing   // a point starting this close to a suggestion has handled it
 let pendingImport = null;   // points imported before their video was opened
 
 // ---- status ----
@@ -204,37 +207,78 @@ function suggestionStates() {
   });
 }
 
+/** What to tell the user mid-scan when the browser is not giving enough frames, or '' if all is well. */
+function scanWarning({adaptive, slowed, retrying, coverage, rate}) {
+  const measured = coverage === null ? null : Math.round(coverage * 100);
+  if (!adaptive) {
+    return coverage !== null && coverage < MIN_COVERAGE
+      ? `Only ${measured}% of the video so far could be measured at ${rate}×, so pulls may be missed. ` +
+        'Auto speed would slow down to measure more.'
+      : '';
+  }
+  if (retrying) {
+    return 'Too little could be measured at speed, so the scan is going over the video again at normal speed. ' +
+      'This takes as long as the video. Chrome scans much faster.';
+  }
+  if (coverage !== null && coverage < MIN_COVERAGE) {
+    return `Only ${measured}% of the video so far could be measured, so pulls may be missed. ` +
+      (rate > 1 ? 'The scan will go over it again at normal speed if needed. ' : '') + 'Chrome scans most reliably.';
+  }
+  if (slowed) {
+    return `This browser is giving frames too slowly for full speed, so the scan slowed to ${rate}× and will take longer. ` +
+      'Chrome scans at 16×.';
+  }
+  return '';
+}
+
 async function runScan() {
   if (scanAbort) return;
   scanAbort = new AbortController();
   $('scan').hidden = false;
   $('suggest').disabled = true;
+  $('scan-speed').disabled = true;
   $('scan-progress').value = 0;
   $('scan-text').textContent = 'Starting…';
-  const started = performance.now();
+  $('scan-warning').hidden = true;
+  renderSuggestions();
+  const speed = $('scan-speed').value;
   try {
     const result = await scanVideo(objectUrl, {
       preview: $('scan-preview'),
+      startRate: speed === 'auto' ? 16 : Number(speed),
+      adaptive: speed === 'auto',
       signal: scanAbort.signal,
       onProgress: (fraction, seconds, extra) => {
         $('scan-progress').value = fraction;
-        const elapsed = (performance.now() - started) / 1000;
-        const left = fraction > 0.02 ? Math.max(0, elapsed / fraction - elapsed) : null;
-        $('scan-text').textContent = extra?.paused
+        const left = extra.secondsLeft;
+        $('scan-text').textContent = extra.paused
           ? 'Paused: this tab is hidden. Come back to it to continue.'
-          : `${M.formatTime(seconds)} of ${M.formatTime(video.duration)}` + (left === null ? '' : ` · about ${M.formatTime(left)} left`);
+          : `${M.formatTime(seconds)} of ${M.formatTime(video.duration)} at ${extra.rate}×` +
+            (left === null ? ' · estimating time left…' : ` · about ${M.formatTime(left)} left`);
+        const warning = scanWarning(extra);
+        $('scan-warning').hidden = !warning;
+        $('scan-warning').textContent = warning;
       },
     });
-    scan = {pan: result.pan, duration_s: result.duration_s, scannedAt: new Date().toISOString(), dismissed: []};
+    scan = {pan: result.pan, duration_s: result.duration_s, scannedAt: new Date().toISOString(), dismissed: [],
+      coverage: result.coverage, rate: result.rate, frames: result.frames};
     saveScan();
     const open = suggestionStates().filter(item => item.state === 'open').length;
-    say(`Scan done: ${suggestPulls(scan.pan).length} possible pull(s), ${open} not marked yet`);
+    if (result.coverage < MIN_COVERAGE) {
+      say(`Scan could only measure ${Math.round(result.coverage * 100)}% of the video in this browser ` +
+        `(${result.frames} frames, ${result.measured} usable, ending at ${result.rate}×), so pulls may be missing. ` +
+        (speed === 'auto' ? 'Chrome gives the most reliable scan.' : 'Auto speed would slow down to measure more.'), {error: true});
+    } else {
+      say(`Scan done: ${suggestPulls(scan.pan).length} possible pull(s), ${open} not marked yet ` +
+        `(measured ${Math.round(result.coverage * 100)}% at ${result.rate}×)`);
+    }
   } catch (problem) {
     say(problem.name === 'AbortError' ? 'Scan cancelled' : `Scan failed: ${problem.message}`, {error: problem.name !== 'AbortError'});
   } finally {
     scanAbort = null;
     $('scan').hidden = true;
     $('suggest').disabled = false;
+    $('scan-speed').disabled = false;
     render();
   }
 }
@@ -255,18 +299,36 @@ function dismissSuggestion(time) {
   render();
 }
 
+function renderSpeedInfo() {
+  const duration = video.duration || null;
+  $('speed-note').textContent = speedNote($('scan-speed').value, duration);
+  const body = $('speed-table');
+  body.replaceChildren();
+  for (const row of speedTable(duration)) {
+    const tr = document.createElement('tr');
+    for (const text of [row.label, row.time, row.tradeoff]) {
+      const cell = document.createElement('td');
+      cell.textContent = text;
+      tr.append(cell);
+    }
+    body.append(tr);
+  }
+}
+
 function renderSuggestions() {
+  renderSpeedInfo();
   const list = $('suggestions');
   list.replaceChildren();
   const items = suggestionStates();
   $('suggest').textContent = scan ? 'Scan again' : 'Suggest pulls';
   $('suggest-help').hidden = Boolean(scan) && !scanAbort;
   if (!scan) {
-    $('suggest-summary').textContent = '';
+    $('suggest-summary').textContent = scanAbort ? 'Scanning…' : '';
     return;
   }
   const open = items.filter(item => item.state === 'open').length;
-  $('suggest-summary').textContent = `${items.length} found · ${open} to check`;
+  const partial = scan.coverage !== undefined && scan.coverage < MIN_COVERAGE ? ` · only ${Math.round(scan.coverage * 100)}% measured` : '';
+  $('suggest-summary').textContent = scanAbort ? 'Scanning…' : `${items.length} found · ${open} to check${partial}`;
   for (const item of items) {
     const row = document.createElement('li');
     row.className = item.state === 'open' ? '' : 'done';
@@ -520,6 +582,14 @@ $('offset-note').addEventListener('change', () => attempt(() => commit(M.setOffs
 $('video-file').addEventListener('change', event => openVideo(event.target.files[0]));
 $('mark-pull').addEventListener('click', markPull);
 $('suggest').addEventListener('click', runScan);
+const SPEED_KEY = 'player-detector:scan-speed';
+$('scan-speed').value = localStorage.getItem(SPEED_KEY) ?? 'auto';
+if (!$('scan-speed').value) $('scan-speed').value = 'auto';
+$('scan-speed').addEventListener('change', () => {
+  localStorage.setItem(SPEED_KEY, $('scan-speed').value);
+  renderSpeedInfo();
+});
+attachToggle($('speed-info-toggle'), $('speed-info'));
 $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
 $('help-toggle').addEventListener('click', () => $('help').showModal());

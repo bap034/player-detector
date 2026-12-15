@@ -50,6 +50,19 @@ Each suggestion shows on the timeline and in the list:
 
 The scan result is saved in the browser with your marks, so reopening the video does not rescan.
 
+**Browsers.** The scan needs frames no more than about a third of a second apart in video time. Browsers
+differ in how many frames they hand back when playing fast, so the scan watches the spacing and slows
+itself down (16× → 8× → … → 1×) when frames arrive too sparsely, rewinding over what it missed; a fast
+scan that still measured under 80% of the video is redone once at 1×. If even that measures under 80%, the
+page says so rather than reporting no pulls. Chrome has scanned at the full 16×; Safari may scan slower.
+
+The **Speed** menu next to the button picks **Auto** (the above) or a fixed 16×, 8×, 4×, 2× or 1×. A note
+under it says what the chosen speed does and how long it will take for the open video; the **ⓘ** button
+next to it opens a comparison of all the speeds: time, benefits and risks. A fixed
+speed never slows down or retries, so it finishes when you expect; while it runs, a warning appears if too
+little of the video is being measured. During any scan the time left is estimated from how fast the scan
+has actually been moving through the video over the last few seconds.
+
 **How it works.** A camera that follows play (Veo and similar) swings hard sideways to follow a pull's long
 flight, a few seconds after the throw, while between points it holds still. The scan measures how fast the
 background (the top half of the frame: sky, trees, tents) slides sideways, frame to frame, on 96×54

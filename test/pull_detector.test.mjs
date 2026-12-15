@@ -47,6 +47,14 @@ test('the accumulator ignores seeks and repeated frames', () => {
   accumulator.add(stripes(5), 1);     // same time: no measurement
   accumulator.add(stripes(9), 5);     // 4 s gap: a seek, not a pan
   assert.deepEqual(accumulator.series(6), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(accumulator.stats(6), {measured: 0, skipped: 2, coverage: 0});
+});
+
+test('stats report how much of the video was measured', () => {
+  const accumulator = P.createPanAccumulator();
+  for (let frame = 0; frame <= 20; frame++) accumulator.add(stripes(frame), frame / 4);   // seconds 0-5 measured
+  accumulator.add(stripes(0), 9);                                                    // then one sparse frame
+  assert.deepEqual(accumulator.stats(10), {measured: 20, skipped: 1, coverage: 0.6});
 });
 
 test('bursts start high and continue while above the lower threshold', () => {
@@ -81,4 +89,12 @@ test('on real Veo footage the only extras are the late unmarked pull and one lon
     !fixture.marked_pulls_s.some(pull => near(time, pull)) && !near(time, fixture.unmarked_pull_s) && !near(time, fixture.huck_s));
   assert.deepEqual(unexplained, []);
   assert.equal(suggestions.length, 7);
+});
+
+test('sparse frames still measure a fast pan in full', () => {
+  const accumulator = P.createPanAccumulator();
+  // 30 px/s pan sampled every 0.6 s: 18 px between frames, beyond the dense search of +-10 px
+  for (let frame = 0; frame < 10; frame++) accumulator.add(stripes(frame * 18), frame * 0.6);
+  const pan = accumulator.series(6);
+  for (const second of [1, 2, 3, 4, 5]) assert.equal(pan[second], 30, `second ${second}`);
 });

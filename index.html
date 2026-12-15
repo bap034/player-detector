@@ -43,13 +43,38 @@
     <section id="suggest-box">
       <div class="suggest-head">
         <button id="suggest" disabled>Suggest pulls</button>
+        <label class="speed">Speed
+          <select id="scan-speed">
+            <option value="auto">Auto</option>
+            <option value="16">16×</option>
+            <option value="8">8×</option>
+            <option value="4">4×</option>
+            <option value="2">2×</option>
+            <option value="1">1×</option>
+          </select>
+        </label>
+        <button id="speed-info-toggle" class="info" aria-expanded="false" aria-controls="speed-info" title="About scan speeds">ⓘ</button>
         <span id="suggest-summary" class="muted"></span>
+      </div>
+      <p id="speed-note" class="muted"></p>
+      <div id="speed-info" hidden>
+        <p>The scan plays the video fast and measures how the camera moves between frames. Faster means a quicker
+          scan, but some browsers can't hand back enough frames at high speed, and frames that come too far apart
+          can't be measured, so a pull there can be missed.</p>
+        <table>
+          <thead><tr><th>Speed</th><th>Time (90-min game)</th><th>Trade-off</th></tr></thead>
+          <tbody id="speed-table"></tbody>
+        </table>
+        <p><strong>Forcing a fixed speed:</strong> the scan finishes when you expect, and never slows down or goes
+          back. If the browser can't keep up, a warning appears during the scan and at the end, with how much was
+          measured. <strong>Auto</strong> trades a predictable time for coverage.</p>
       </div>
       <div id="scan" hidden>
         <div id="scan-preview"></div>
         <div class="scan-side">
           <progress id="scan-progress" max="1" value="0"></progress>
           <div id="scan-text" class="muted"></div>
+          <div id="scan-warning" role="alert" hidden></div>
           <button id="scan-cancel">Cancel</button>
         </div>
       </div>

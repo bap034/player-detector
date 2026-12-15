@@ -69,25 +69,43 @@ export function horizontalShift(a, b, maxShift = 10, margin = 12) {
  * Accumulates per-second camera pan from frames as they arrive, keeping only the previous frame,
  * so a full game never holds more than two thumbnails.
  */
+export const MAX_GAP_SECONDS = 1;   // frames further apart than this cannot measure a pan reliably
+const FASTEST_PAN = 45;              // thumbnail px/s: the fastest pull pan measured was about 31
+const MAX_SHIFT_LIMIT = 30;          // px: keeps the compared span wide enough to align on
+
 export function createPanAccumulator({width = THUMB_WIDTH, height = THUMB_HEIGHT} = {}) {
   const sums = [];
   const counts = [];
   let previous = null;
+  let measured = 0;
+  let skipped = 0;
   return {
     /** gray: Uint8Array of width*height; time: the frame's media time in seconds. */
     add(gray, time) {
       const profile = columnProfile(gray, width, height);
       if (previous) {
         const dt = time - previous.time;
-        // Skip gaps (seeks, dropped stretches) and repeats; neither is a measurement of motion.
-        if (dt > 0 && dt <= 1) {
-          const speed = Math.abs(horizontalShift(previous.profile, profile)) / dt;
+        // Skip gaps (seeks, frames delivered too sparsely) and repeats; neither measures motion.
+        if (dt > 0 && dt <= MAX_GAP_SECONDS) {
+          // Search far enough for a fast pan over this gap (dense frames keep the usual +-10 px).
+          const maxShift = Math.min(MAX_SHIFT_LIMIT, Math.max(10, Math.ceil(FASTEST_PAN * dt)));
+          const speed = Math.abs(horizontalShift(previous.profile, profile, maxShift)) / dt;
           const second = Math.floor(time);
           sums[second] = (sums[second] ?? 0) + speed;
           counts[second] = (counts[second] ?? 0) + 1;
+          measured++;
+        } else {
+          skipped++;
         }
       }
       previous = {profile, time};
+    },
+    /** How much of the video was actually measured: coverage is the share of seconds with data. */
+    stats(durationSeconds = sums.length) {
+      const seconds = Math.max(1, Math.ceil(durationSeconds));
+      let covered = 0;
+      for (let second = 0; second < seconds; second++) if (counts[second]) covered++;
+      return {measured, skipped, coverage: Math.round((covered / seconds) * 1000) / 1000};
     },
     /** Mean pan in thumbnail px/s for each whole second; 0 where nothing was measured. */
     series(durationSeconds = sums.length) {
