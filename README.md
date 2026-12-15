@@ -110,6 +110,21 @@ the browser.
 Run locally: `npm run serve`, then open http://localhost:8000. A plain static server is enough: the video
 is a local file, so no Range-capable server is needed.
 
+## Releasing a change
+
+GitHub Pages lets browsers reuse files for up to 10 minutes, so after an update a browser could mix the new
+page with old cached scripts. Every file the page loads therefore carries a version (`app.js?v=202612150709`),
+set in one place: an import map in `index.html`, between the `release:begin` / `release:end` comments. Before
+committing a change to the site, run:
+
+```
+npm run release
+```
+
+It stamps a new version on the stylesheet and every module in `src/`. `npm test` fails if a module is missing
+from the import map or the versions disagree. The page's own imports stay plain (`'./points_model.js'`); the
+import map sends each to its versioned address.
+
 ## Hosting (GitHub Pages)
 
 The repo is the site. In GitHub: **Settings → Pages → Build and deployment → Deploy from a branch →

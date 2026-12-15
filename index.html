@@ -4,7 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
-<link rel="stylesheet" href="src/style.css">
+<!-- release:begin (written by npm run release) -->
+<link rel="stylesheet" href="src/style.css?v=202612150711">
+<script type="importmap">{
+  "imports": {
+    "./src/app.js": "./src/app.js?v=202612150711",
+    "./src/points_model.js": "./src/points_model.js?v=202612150711",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612150711",
+    "./src/scan_speeds.js": "./src/scan_speeds.js?v=202612150711",
+    "./src/scanner.js": "./src/scanner.js?v=202612150711",
+    "./src/toggle.js": "./src/toggle.js?v=202612150711"
+  }
+}</script>
+<!-- release:end -->
 </head>
 <body>
 <header>
@@ -62,7 +74,7 @@
           scan, but some browsers can't hand back enough frames at high speed, and frames that come too far apart
           can't be measured, so a pull there can be missed.</p>
         <table>
-          <thead><tr><th>Speed</th><th>Time (90-min game)</th><th>Trade-off</th></tr></thead>
+          <thead><tr><th>Speed</th><th class="time">Time<br><small>90-min game</small></th><th>Trade-off</th></tr></thead>
           <tbody id="speed-table"></tbody>
         </table>
         <p><strong>Forcing a fixed speed:</strong> the scan finishes when you expect, and never slows down or goes
@@ -115,6 +127,7 @@
   <form method="dialog"><button>Close</button></form>
 </dialog>
 
-<script type="module" src="src/app.js"></script>
+<!-- imported (not src=) so the import map's version applies -->
+<script type="module">import './src/app.js';</script>
 </body>
 </html>

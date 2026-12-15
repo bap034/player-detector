@@ -311,6 +311,7 @@ function renderSpeedInfo() {
       cell.textContent = text;
       tr.append(cell);
     }
+    if (row.label === 'Auto') tr.cells[1].className = 'wrap';   // a range: two lines is fine
     body.append(tr);
   }
 }

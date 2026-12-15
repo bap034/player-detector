@@ -5,6 +5,7 @@
   "description": "Mark the points in ultimate frisbee footage in the browser, without uploading the video.",
   "scripts": {
     "test": "node --test \"test/*.test.mjs\"",
-    "serve": "python3 -m http.server 8000"
+    "serve": "python3 -m http.server 8000",
+    "release": "node scripts/release.mjs"
   }
 }

@@ -57,6 +57,9 @@ button.info[aria-expanded="true"] { background: #1d4e7a; border-color: #4a9ede; 
 #speed-info th { text-align: left; color: var(--muted); font-weight: 500; padding: 3px 6px 3px 0; border-bottom: 1px solid var(--line); }
 #speed-info td { padding: 4px 6px 4px 0; vertical-align: top; border-bottom: 1px solid #20262f; }
 #speed-info td:first-child { white-space: nowrap; font-weight: 600; }
+#speed-info .time, #speed-info td:nth-child(2) { white-space: nowrap; }
+#speed-info th small { font-size: 11px; font-weight: 400; }
+#speed-info td.wrap { white-space: normal; min-width: 4.5em; }
 #suggest-help { font-size: 11px; font-style: italic; margin: 8px 0 0; }
 #scan { display: flex; gap: 10px; margin-top: 8px; align-items: flex-start; }
 #scan-preview { width: 160px; height: 90px; background: #000; border-radius: 4px; overflow: hidden; flex: none; }
