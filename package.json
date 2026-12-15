@@ -1,0 +1,10 @@
+{
+  "name": "player-detector",
+  "private": true,
+  "type": "module",
+  "description": "Mark the points in ultimate frisbee footage in the browser, without uploading the video.",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "serve": "python3 -m http.server 8000"
+  }
+}

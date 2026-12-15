@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player Detector: points</title>
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<header>
+  <h1>Player Detector <span>points</span></h1>
+  <label class="button" id="open-label">Open video…<input type="file" id="video-file" accept="video/*" hidden></label>
+  <label class="button">Import points…<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+  <button id="export-json" disabled>Export JSON</button>
+  <button id="export-csv" disabled>Export CSV</button>
+  <button id="help-toggle" aria-expanded="false">Keys (?)</button>
+</header>
+
+<main>
+  <section id="player">
+    <div id="drop">
+      <p><strong>Drop a game video here</strong> or use <em>Open video…</em></p>
+      <p class="muted">The video stays on this computer. Nothing is uploaded or stored; only your point marks are
+        saved in this browser.</p>
+    </div>
+    <video id="video" hidden playsinline></video>
+    <div id="timeline" aria-label="Timeline: click to seek"><div id="playhead"></div></div>
+    <div id="transport">
+      <span id="clock">0:00.000</span>
+      <span id="ref-clock" class="muted"></span>
+      <span id="rate">1×</span>
+      <span id="here" class="muted"></span>
+    </div>
+    <div id="status" role="status"></div>
+  </section>
+
+  <aside>
+    <div class="actions">
+      <button id="mark-pull" disabled>Pull: start point (n)</button>
+      <button id="mark-goal" disabled>Goal: end point (g)</button>
+    </div>
+    <details id="clock-box">
+      <summary>Clock offset <span id="offset-summary" class="muted"></span></summary>
+      <p class="muted">Exports add this to every time as <code>*_ref_s</code>. For a clip trimmed from a longer
+        recording, enter the source time of the clip's first frame so exported times match the source.</p>
+      <label>Offset <input id="offset" placeholder="0 or 2:12.971" size="12"></label>
+      <label>Note <input id="offset-note" placeholder="e.g. trimmed from Veo.mp4" size="22"></label>
+    </details>
+    <table id="points">
+      <thead><tr><th>#</th><th>Start</th><th>End</th><th>Length</th><th>Note</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="empty" class="muted">No points yet. Play to the pull and press <kbd>n</kbd>, then press <kbd>g</kbd> at the goal.</p>
+  </aside>
+</main>
+
+<dialog id="help">
+  <h2>Keys</h2>
+  <table>
+    <tr><td><kbd>space</kbd></td><td>play / pause</td></tr>
+    <tr><td><kbd>n</kbd></td><td>pull: start a point at the playhead</td></tr>
+    <tr><td><kbd>g</kbd></td><td>goal: end the current point at the playhead</td></tr>
+    <tr><td><kbd>s</kbd> / <kbd>e</kbd></td><td>move the selected point's start / end to the playhead</td></tr>
+    <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>previous / next point</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>delete the selected point</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>back / forward 1 s (<kbd>⇧</kbd> 10 s)</td></tr>
+    <tr><td><kbd>j</kbd> <kbd>l</kbd></td><td>back / forward 5 s</td></tr>
+    <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>back / forward one frame (paused)</td></tr>
+    <tr><td><kbd>-</kbd> <kbd>=</kbd></td><td>slower / faster</td></tr>
+    <tr><td><kbd>z</kbd> / <kbd>⇧Z</kbd></td><td>undo / redo</td></tr>
+  </table>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

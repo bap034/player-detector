@@ -1,0 +1,380 @@
+// The page: wires the video, keys, timeline and list to the pure points model. All state changes go
+// through commit(), which keeps undo history, autosaves and redraws.
+import * as M from './points_model.js';
+
+const $ = id => document.getElementById(id);
+const video = $('video');
+const FRAME_SECONDS = 1 / 30;   // the browser does not expose a frame rate; 30 fps is the common case
+const RATES = [0.25, 0.5, 1, 1.5, 2, 4, 8];
+const HISTORY_LIMIT = 500;
+
+let doc = M.createDocument();
+let undoStack = [];
+let redoStack = [];
+let selectedId = null;
+let storageKey = null;
+let objectUrl = null;
+
+// ---- status ----
+
+function say(text, {error = false} = {}) {
+  $('status').textContent = text;
+  $('status').classList.toggle('error', error);
+}
+
+function attempt(action) {
+  try {
+    action();
+  } catch (problem) {
+    say(problem.message, {error: true});
+  }
+}
+
+// ---- state ----
+
+function commit(next, message = '') {
+  undoStack.push(doc);
+  if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+  redoStack = [];
+  doc = next;
+  if (selectedId && !doc.points.some(point => point.id === selectedId)) selectedId = null;
+  save();
+  render();
+  if (message) say(message);
+}
+
+function undo() {
+  if (!undoStack.length) return say('Nothing to undo');
+  redoStack.push(doc);
+  doc = undoStack.pop();
+  save();
+  render();
+  say('Undone');
+}
+
+function redo() {
+  if (!redoStack.length) return say('Nothing to redo');
+  undoStack.push(doc);
+  doc = redoStack.pop();
+  save();
+  render();
+  say('Redone');
+}
+
+function save() {
+  if (!storageKey) return;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(M.toExport(doc)));
+  } catch {
+    say('Could not autosave in this browser; export to keep your marks', {error: true});
+  }
+}
+
+// ---- video ----
+
+function openVideo(file) {
+  if (!file) return;
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
+  objectUrl = URL.createObjectURL(file);   // a local reference: the file is read in place, never uploaded
+  video.src = objectUrl;
+  video.hidden = false;
+  $('drop').hidden = true;
+  say(`Loading ${file.name}…`);
+  video.onloadedmetadata = () => {
+    storageKey = `player-detector:points:${file.name}:${file.size}`;
+    const videoInfo = {name: file.name, size: file.size, duration_s: Math.round(video.duration * 1000) / 1000};
+    const saved = localStorage.getItem(storageKey);
+    let restored = null;
+    if (saved) {
+      try {
+        restored = M.fromExport(JSON.parse(saved));
+      } catch {
+        restored = null;
+      }
+    }
+    doc = restored ? {...restored, video: videoInfo} : M.createDocument({video: videoInfo});
+    undoStack = [];
+    redoStack = [];
+    selectedId = null;
+    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv']) $(id).disabled = false;
+    render();
+    say(restored ? `Restored ${doc.points.length} saved point(s) for ${file.name}` : `Loaded ${file.name} (${M.formatTime(video.duration)})`);
+  };
+  video.onerror = () => {
+    say(`This browser cannot play ${file.name}. Try Chrome or Safari, or an H.264/HEVC .mp4.`, {error: true});
+  };
+}
+
+function seek(seconds) {
+  if (!video.duration) return;
+  video.currentTime = Math.min(Math.max(seconds, 0), video.duration);
+}
+
+function step(seconds) {
+  seek(video.currentTime + seconds);
+}
+
+function changeRate(direction) {
+  const index = RATES.indexOf(video.playbackRate);
+  const next = RATES[Math.min(Math.max((index < 0 ? 2 : index) + direction, 0), RATES.length - 1)];
+  video.playbackRate = next;
+  $('rate').textContent = `${next}×`;
+}
+
+// ---- marking ----
+
+function markPull() {
+  attempt(() => {
+    const next = M.startPoint(doc, video.currentTime);
+    const added = next.points.find(point => !doc.points.some(old => old.id === point.id));
+    selectedId = added.id;
+    commit(next, `Point ${M.pointNumber(next, added.id)} starts at ${M.formatTime(added.start_s, {millis: true})}`);
+  });
+}
+
+function markGoal() {
+  attempt(() => {
+    const next = M.endPoint(doc, video.currentTime);
+    const changed = next.points.find(point => doc.points.find(old => old.id === point.id)?.end_s !== point.end_s);
+    selectedId = changed.id;
+    commit(next, `Point ${M.pointNumber(next, changed.id)} ends at ${M.formatTime(changed.end_s, {millis: true})}`);
+  });
+}
+
+function moveSelected(field) {
+  if (!selectedId) return say('Select a point first', {error: true});
+  attempt(() => commit(M.setPointTimes(doc, selectedId, {[field]: video.currentTime}),
+    `Point ${M.pointNumber(doc, selectedId)} ${field === 'start_s' ? 'start' : 'end'} moved`));
+}
+
+function deleteSelected() {
+  if (!selectedId) return say('Select a point first', {error: true});
+  const number = M.pointNumber(doc, selectedId);
+  attempt(() => commit(M.deletePoint(doc, selectedId), `Point ${number} deleted (z to undo)`));
+}
+
+function select(id, {seekTo = true} = {}) {
+  selectedId = id;
+  const point = doc.points.find(candidate => candidate.id === id);
+  if (point && seekTo) seek(point.start_s);
+  render();
+}
+
+function jumpPoint(direction) {
+  const points = doc.points;
+  if (!points.length) return;
+  const now = video.currentTime;
+  const target = direction > 0
+    ? points.find(point => point.start_s > now + 0.05)
+    : points.slice().reverse().find(point => point.start_s < now - 0.5);
+  if (target) select(target.id);
+}
+
+// ---- rendering ----
+
+function render() {
+  renderTimeline();
+  renderList();
+  renderClock();
+  const offset = doc.clock.offset_s;
+  $('offset-summary').textContent = offset ? `(${offset >= 0 ? '+' : ''}${offset} s)` : '';
+  if (document.activeElement !== $('offset')) $('offset').value = offset ? String(offset) : '';
+  if (document.activeElement !== $('offset-note')) $('offset-note').value = doc.clock.note;
+}
+
+function renderTimeline() {
+  const timeline = $('timeline');
+  timeline.querySelectorAll('.seg').forEach(element => element.remove());
+  const duration = video.duration;
+  if (!duration) return;
+  doc.points.forEach((point, index) => {
+    const segment = document.createElement('div');
+    segment.className = 'seg' + (point.end_s === null ? ' open' : '') + (point.id === selectedId ? ' selected' : '');
+    segment.style.left = `${(point.start_s / duration) * 100}%`;
+    if (point.end_s !== null) segment.style.width = `${((point.end_s - point.start_s) / duration) * 100}%`;
+    segment.title = `Point ${index + 1}: ${M.formatTime(point.start_s)}–${M.formatTime(point.end_s) || 'open'}`;
+    const label = document.createElement('span');
+    label.textContent = index + 1;
+    segment.append(label);
+    timeline.append(segment);
+  });
+}
+
+function renderList() {
+  const body = $('points').querySelector('tbody');
+  body.replaceChildren();
+  $('empty').hidden = doc.points.length > 0;
+  const current = M.pointAt(doc, video.currentTime || 0);
+  doc.points.forEach((point, index) => {
+    const row = document.createElement('tr');
+    row.className = (point.id === selectedId ? 'selected ' : '') + (current?.id === point.id ? 'current' : '');
+    const cells = [
+      index + 1,
+      M.formatTime(point.start_s),
+      point.end_s === null ? 'open' : M.formatTime(point.end_s),
+      point.end_s === null ? '' : M.formatTime(point.end_s - point.start_s),
+    ];
+    cells.forEach((text, column) => {
+      const cell = document.createElement('td');
+      cell.textContent = text;
+      if (column === 2 && point.end_s === null) cell.className = 'open';
+      row.append(cell);
+    });
+    const noteCell = document.createElement('td');
+    const note = document.createElement('input');
+    note.value = point.note;
+    note.placeholder = 'note';
+    note.addEventListener('click', event => event.stopPropagation());
+    note.addEventListener('change', () => attempt(() => commit(M.setNote(doc, point.id, note.value))));
+    noteCell.append(note);
+    const deleteCell = document.createElement('td');
+    const remove = document.createElement('button');
+    remove.textContent = '✕';
+    remove.title = 'Delete point';
+    remove.addEventListener('click', event => {
+      event.stopPropagation();
+      selectedId = point.id;
+      deleteSelected();
+    });
+    deleteCell.append(remove);
+    row.append(noteCell, deleteCell);
+    row.addEventListener('click', () => select(point.id));
+    body.append(row);
+  });
+}
+
+let lastCurrentId;
+function renderClock() {
+  const now = video.currentTime || 0;
+  $('clock').textContent = M.formatTime(now, {millis: true});
+  const offset = doc.clock.offset_s;
+  $('ref-clock').textContent = offset ? `ref ${M.formatTime(now + offset, {millis: true})}` : '';
+  if (video.duration) $('playhead').style.left = `${(now / video.duration) * 100}%`;
+  const current = M.pointAt(doc, now);
+  $('here').textContent = current ? `in point ${M.pointNumber(doc, current.id)}` : 'between points';
+  if (current?.id !== lastCurrentId) {
+    lastCurrentId = current?.id;
+    renderList();
+  }
+}
+
+// ---- export / import ----
+
+function download(name, text, type) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], {type}));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function baseName() {
+  return (doc.video?.name ?? 'video').replace(/\.[^.]+$/, '');
+}
+
+$('export-json').addEventListener('click', () => {
+  download(`${baseName()}-points.json`, JSON.stringify(M.toExport(doc), null, 2) + '\n', 'application/json');
+  say('Exported JSON');
+});
+
+$('export-csv').addEventListener('click', () => {
+  download(`${baseName()}-points.csv`, M.toCsv(doc), 'text/csv');
+  say('Exported CSV');
+});
+
+$('import-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const imported = M.fromExport(JSON.parse(await file.text()));
+    if (doc.video && imported.video && imported.video.name !== doc.video.name) {
+      say(`Note: these points were marked on ${imported.video.name}`);
+    }
+    commit({...imported, video: doc.video ?? imported.video}, `Imported ${imported.points.length} point(s)`);
+  } catch (problem) {
+    say(`Import failed: ${problem.message}`, {error: true});
+  }
+});
+
+// ---- clock offset ----
+
+function readOffset() {
+  const text = $('offset').value.trim();
+  if (!text) return 0;
+  const negative = text.startsWith('-');
+  const seconds = M.parseTime(negative ? text.slice(1) : text);
+  return negative ? -seconds : seconds;
+}
+
+$('offset').addEventListener('change', () => attempt(() => commit(M.setOffset(doc, readOffset()), 'Clock offset set')));
+$('offset-note').addEventListener('change', () => attempt(() => commit(M.setOffset(doc, doc.clock.offset_s, $('offset-note').value))));
+
+// ---- inputs ----
+
+$('video-file').addEventListener('change', event => openVideo(event.target.files[0]));
+$('mark-pull').addEventListener('click', markPull);
+$('mark-goal').addEventListener('click', markGoal);
+$('help-toggle').addEventListener('click', () => $('help').showModal());
+
+$('timeline').addEventListener('click', event => {
+  const box = $('timeline').getBoundingClientRect();
+  seek(((event.clientX - box.left) / box.width) * video.duration);
+});
+
+const drop = $('drop');
+for (const target of [drop, document.body]) {
+  target.addEventListener('dragover', event => {
+    event.preventDefault();
+    drop.classList.add('over');
+  });
+  target.addEventListener('dragleave', () => drop.classList.remove('over'));
+  target.addEventListener('drop', event => {
+    event.preventDefault();
+    drop.classList.remove('over');
+    const file = [...event.dataTransfer.files].find(candidate => candidate.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(candidate.name));
+    if (file) openVideo(file);
+  });
+}
+
+video.addEventListener('timeupdate', renderClock);
+video.addEventListener('seeked', renderClock);
+video.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
+
+document.addEventListener('keydown', event => {
+  const typing = event.target instanceof Element && event.target.closest('input, textarea, select, dialog');
+  if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === '?') return $('help').showModal();
+  if (!video.duration) return;
+  const keys = {
+    ' ': () => (video.paused ? video.play() : video.pause()),
+    n: markPull,
+    g: markGoal,
+    s: () => moveSelected('start_s'),
+    e: () => moveSelected('end_s'),
+    '[': () => jumpPoint(-1),
+    ']': () => jumpPoint(1),
+    Delete: deleteSelected,
+    Backspace: deleteSelected,
+    ArrowLeft: () => step(event.shiftKey ? -10 : -1),
+    ArrowRight: () => step(event.shiftKey ? 10 : 1),
+    j: () => step(-5),
+    l: () => step(5),
+    ',': () => { video.pause(); step(-FRAME_SECONDS); },
+    '.': () => { video.pause(); step(FRAME_SECONDS); },
+    '-': () => changeRate(-1),
+    '=': () => changeRate(1),
+    z: undo,
+    Z: redo,
+  };
+  const action = keys[event.key];
+  if (!action) return;
+  event.preventDefault();
+  action();
+});
+
+window.addEventListener('beforeunload', () => {
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
+});
+
+render();
