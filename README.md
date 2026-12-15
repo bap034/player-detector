@@ -39,8 +39,15 @@ length), since the video itself is never saved:
 
 ## Step 1b: let it suggest the pulls
 
-**Suggest pulls** plays the video at 16× in the page (a 90-minute game takes about 6 minutes; keep the
-tab visible, since browsers pause video in hidden tabs) and lists the moments that look like a pull.
+**Suggest pulls** reads the video's frames on this computer and lists the moments that look like a pull.
+It decodes the frames directly in a background worker (WebCodecs) instead of playing the video, so it is
+fast and keeps going if you switch tabs. Measured on a 13:46 Veo clip (1080p, H.264), visible and hidden:
+
+| Browser | Tab visible | Tab hidden | 90-min game |
+| --- | --- | --- | --- |
+| Chrome | 31× real time | 30× | ~3 min |
+| Safari | 14× | ~5× (Safari slows background tabs) | ~6½ min visible, ~17 min hidden |
+
 Each suggestion shows on the timeline and in the list:
 
 - click its time to jump a couple of seconds before it;
@@ -50,29 +57,23 @@ Each suggestion shows on the timeline and in the list:
 
 The scan result is saved in the browser with your marks, so reopening the video does not rescan.
 
-**Browsers.** The scan needs frames no more than about a third of a second apart in video time. Browsers
-differ in how many frames they hand back when playing fast, so on **Auto** the scan watches the spacing
-(`src/rate_control.js`):
+**If the video can't be decoded directly** (not a plain MP4/MOV with H.264 or H.265 video, or a browser
+without WebCodecs), the scan says why and plays the video fast instead. That fallback has to keep the tab
+visible, since browsers stop drawing video in hidden tabs, and it is capped by playback speed: 16× in
+Chrome, about 2× in Safari. It adapts to the browser (`src/rate_control.js`):
 
 - It ignores the first 1.5 s after any start, rewind or speed change, when playback is uneven anyway.
 - If frames stay too far apart for 2 s, it slows down one step (16× → 8× → 4× → 2× → 1×) and goes back over
   the stretch it missed.
 - If frames stay comfortably close for 5 s, it speeds back up one step. A speed that has failed twice is not
   tried again in that scan.
-- At the end, any stretch that still could not be checked (a hiccup as playback starts, a stall) is gone back
-  over once at 1×: only those stretches, not the whole video. If the scan still checked under 80% of the
-  video, the page says so rather than reporting no pulls.
+- At the end, any stretch that still could not be checked is gone back over once at 1×. If the scan still
+  checked under 80% of the video, the page says so rather than reporting no pulls.
 
-The result names the speeds used and how far apart the frames were at each (for example
-"speeds 16× → 8× → 16×; frames every 0.13 s of video at 16×, 0.05 s at 8×"), which shows what a browser
-can do. Chrome has scanned at the full 16×; Safari may scan slower.
+The result names the speeds used and how far apart the frames were at each.
 
-The **Speed** menu next to the button picks **Auto** (the above) or a fixed 16×, 8×, 4×, 2× or 1×. A note
-under it says what the chosen speed does and how long it will take for the open video; the **ⓘ** button
-next to it opens a comparison of all the speeds: time, benefits and risks. A fixed
-speed never slows down or retries, so it finishes when you expect; while it runs, a warning appears if too
-little of the video can be checked. During any scan the time left is estimated from how fast the scan
-has actually been moving through the video over the last few seconds.
+`lab/decode-scan.html` runs the decode scan on its own with a detailed log (browser, codec, speed while
+visible and hidden), for checking a new browser or file.
 
 **How it works.** A camera that follows play (Veo and similar) swings hard sideways to follow a pull's long
 flight, a few seconds after the throw, while between points it holds still. The scan measures how fast the
@@ -112,7 +113,10 @@ the browser.
 
 - `src/points_model.js`: the document model. Pure functions, no DOM, so other tools and node can import it.
 - `src/pull_detector.js`: camera-pan measurement and pull suggestions. Pure functions, no DOM.
-- `src/scanner.js`: plays the video fast and feeds frames to the detector.
+- `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
+  (`src/mp4_demux.js`, pure), decodes every frame with WebCodecs in a worker and analyzes one every 0.1 s.
+- `src/scanner.js` + `src/rate_control.js`: the playback fallback. Plays the video fast and feeds frames to the
+  detector, adjusting the speed to what the browser can deliver.
 - `test/fixtures/veo_pan_16x.json`: per-second pan numbers (no footage) from a real Veo clip, with its
   hand-marked pulls, so the detector is checked against real data.
 - `src/app.js`, `index.html`, `src/style.css`: the page. No framework, no build step.

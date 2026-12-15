@@ -3,8 +3,7 @@
 import * as M from './points_model.js';
 import {suggestPulls} from './pull_detector.js';
 import {scanVideo} from './scanner.js';
-import {speedNote, speedTable} from './scan_speeds.js';
-import {attachToggle} from './toggle.js';
+import {decodeScan} from './decode_scanner.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -18,6 +17,7 @@ let redoStack = [];
 let selectedId = null;
 let storageKey = null;
 let objectUrl = null;
+let videoFile = null;   // the open video's File: the decode scan reads it in place
 let scan = null;            // {pan, duration_s, dismissed: [time_s]} for the open video, or null
 let scanAbort = null;
 const SUGGESTION_MATCH_SECONDS = 10;
@@ -86,6 +86,7 @@ function openVideo(file) {
   scanAbort?.abort();
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = URL.createObjectURL(file);   // a local reference: the file is read in place, never uploaded
+  videoFile = file;
   video.src = objectUrl;
   video.hidden = false;
   $('drop').hidden = true;
@@ -220,21 +221,14 @@ function frameSpacing(rates, gaps) {
 }
 
 /**
- * What to tell the user mid-scan when the browser is not giving enough frames, or '' if all is well.
- * The scan follows the camera by comparing frames under a second of video apart; a browser that hands
- * back fewer frames at speed leaves gaps where nothing can be checked.
+ * The playback scan's warning when the browser is not giving enough frames, or '' if all is well.
+ * It follows the camera by comparing frames under a second of video apart; a browser that hands back
+ * fewer frames at speed leaves gaps where nothing can be checked.
  */
-function scanWarning({adaptive, slowed, filling, coverage, rate, rates}) {
+function playbackWarning({slowed, filling, coverage, rate, rates}) {
   const checked = coverage === null ? null : Math.round(coverage * 100);
-  const low = coverage !== null && coverage < MIN_COVERAGE;
-  if (!adaptive) {
-    return low
-      ? `At ${rate}×, this browser skips too many frames to follow the camera: only ${checked}% of the video so far ` +
-        'could be checked, so pulls in the rest will be missed. Auto would slow down to check more.'
-      : '';
-  }
   if (filling) return '';   // the progress line already says what is happening
-  if (low) {
+  if (coverage !== null && coverage < MIN_COVERAGE) {
     return `Only ${checked}% of the video so far could be checked: this browser is skipping frames, and the ` +
       'camera cannot be followed across the gaps. The scan goes back over them at the end.';
   }
@@ -245,52 +239,75 @@ function scanWarning({adaptive, slowed, filling, coverage, rate, rates}) {
   return '';
 }
 
+const timeLeft = seconds => (seconds === null ? ' · estimating time left…' : ` · ~${M.formatTime(seconds)} left`);
+
+function showProgress(fraction, text, warning = '') {
+  $('scan-progress').value = fraction;
+  $('scan-text').textContent = text;
+  $('scan-warning').hidden = !warning;
+  $('scan-warning').textContent = warning;
+}
+
+/**
+ * Decodes the video's frames in a worker: fast, and it keeps going in a hidden tab. A browser or file
+ * that can't be read that way falls back to playing the video (which has to stay visible).
+ */
 async function runScan() {
   if (scanAbort) return;
   scanAbort = new AbortController();
+  const signal = scanAbort.signal;
   $('scan').hidden = false;
+  $('scan-preview').hidden = true;
   $('suggest').disabled = true;
-  $('scan-speed').disabled = true;
-  $('scan-progress').value = 0;
-  $('scan-text').textContent = 'Starting…';
-  $('scan-warning').hidden = true;
+  showProgress(0, 'Starting…');
   renderSuggestions();
-  const speed = $('scan-speed').value;
+  const started = performance.now();
+  let fallback = null;
   try {
-    const result = await scanVideo(objectUrl, {
-      preview: $('scan-preview'),
-      startRate: speed === 'auto' ? 16 : Number(speed),
-      adaptive: speed === 'auto',
-      signal: scanAbort.signal,
-      onProgress: (fraction, seconds, extra) => {
-        $('scan-progress').value = fraction;
-        const left = extra.secondsLeft;
-        const where = extra.filling
-          ? `Going back over parts the browser skipped: ${M.formatTime(extra.filling.done)} of ` +
-            `${M.formatTime(extra.filling.total)} at ${extra.rate}×`
-          : `${M.formatTime(seconds)} of ${M.formatTime(video.duration)} at ${extra.rate}×`;
-        $('scan-text').textContent = extra.paused
-          ? 'Paused: this tab is hidden. Come back to it to continue.'
-          : where +
-            (left === null ? ' · estimating time left…' : ` · ~${M.formatTime(left)} left`);
-        const warning = scanWarning(extra);
-        $('scan-warning').hidden = !warning;
-        $('scan-warning').textContent = warning;
-      },
-    });
+    let result;
+    try {
+      result = await decodeScan(videoFile, {
+        signal,
+        onProgress: (fraction, seconds, {secondsLeft, speed}) => showProgress(fraction,
+          `${M.formatTime(seconds)} of ${M.formatTime(video.duration)} · ${Math.round(speed)}× real time` + timeLeft(secondsLeft)),
+      });
+    } catch (problem) {
+      if (problem.name !== 'DecodeUnsupported') throw problem;
+      fallback = problem.message;
+      $('scan-preview').hidden = false;
+      const why = 'Keep this tab visible: this scan plays the video, and browsers pause video in hidden tabs.';
+      say(`Scanning by playing the video instead: ${fallback}`);
+      showProgress(0, 'Starting…', why);
+      result = await scanVideo(objectUrl, {
+        preview: $('scan-preview'),
+        signal,
+        onProgress: (fraction, seconds, extra) => {
+          const where = extra.filling
+            ? `Going back over parts the browser skipped: ${M.formatTime(extra.filling.done)} of ` +
+              `${M.formatTime(extra.filling.total)} at ${extra.rate}×`
+            : `${M.formatTime(seconds)} of ${M.formatTime(video.duration)} at ${extra.rate}×`;
+          showProgress(fraction, extra.paused ? 'Paused: this tab is hidden. Come back to it to continue.'
+            : where + timeLeft(extra.secondsLeft), playbackWarning(extra) || why);
+        },
+      });
+    }
+    const took = M.formatTime((performance.now() - started) / 1000);
     scan = {pan: result.pan, duration_s: result.duration_s, scannedAt: new Date().toISOString(), dismissed: [],
-      coverage: result.coverage, rate: result.rate, rates: result.rates, gaps: result.gaps, frames: result.frames};
+      coverage: result.coverage, engine: result.engine ?? 'playback', frames: result.frames,
+      ...(result.rates && {rates: result.rates, gaps: result.gaps})};
     saveScan();
     const open = suggestionStates().filter(item => item.state === 'open').length;
     const checked = Math.round(result.coverage * 100);
-    const filled = result.filled_s ? `, then ${M.formatTime(result.filled_s)} gone back over at 1×` : '';
-    const details = `speeds ${speedsUsed(result.rates)}${filled}; ${frameSpacing(result.rates, result.gaps)}`;
+    const details = fallback
+      ? `played instead of decoded, since ${fallback}: speeds ${speedsUsed(result.rates)}` +
+        (result.filled_s ? `, then ${M.formatTime(result.filled_s)} gone back over at 1×` : '') +
+        `; ${frameSpacing(result.rates, result.gaps)}`
+      : `${Math.round(result.duration_s / result.wall_s)}× real time`;
     if (result.coverage < MIN_COVERAGE) {
-      say(`Scan could only check ${checked}% of the video: this browser skipped too many frames to follow the ` +
-        `camera (${details}; it needs them under 1 s apart), so pulls may be missing. ` +
-        (speed === 'auto' ? 'Chrome gives the most reliable scan.' : 'Auto would slow down to check more.'), {error: true});
+      say(`Scan could only check ${checked}% of the video (${details}), so pulls may be missing. ` +
+        'Chrome gives the most reliable scan.', {error: true});
     } else {
-      say(`Scan done: ${suggestPulls(scan.pan).length} possible pull(s), ${open} not marked yet ` +
+      say(`Scan done in ${took}: ${suggestPulls(scan.pan).length} possible pull(s), ${open} not marked yet ` +
         `(checked ${checked}% · ${details})`);
     }
   } catch (problem) {
@@ -299,7 +316,6 @@ async function runScan() {
     scanAbort = null;
     $('scan').hidden = true;
     $('suggest').disabled = false;
-    $('scan-speed').disabled = false;
     render();
   }
 }
@@ -320,25 +336,7 @@ function dismissSuggestion(time) {
   render();
 }
 
-function renderSpeedInfo() {
-  const duration = video.duration || null;
-  $('speed-note').textContent = speedNote($('scan-speed').value, duration);
-  const body = $('speed-table');
-  body.replaceChildren();
-  for (const row of speedTable()) {
-    const tr = document.createElement('tr');
-    for (const text of [row.label, row.time, row.tradeoff]) {
-      const cell = document.createElement('td');
-      cell.textContent = text;
-      tr.append(cell);
-    }
-    if (row.label === 'Auto') tr.cells[1].className = 'wrap';   // a range: two lines is fine
-    body.append(tr);
-  }
-}
-
 function renderSuggestions() {
-  renderSpeedInfo();
   const list = $('suggestions');
   list.replaceChildren();
   const items = suggestionStates();
@@ -604,14 +602,6 @@ $('offset-note').addEventListener('change', () => attempt(() => commit(M.setOffs
 $('video-file').addEventListener('change', event => openVideo(event.target.files[0]));
 $('mark-pull').addEventListener('click', markPull);
 $('suggest').addEventListener('click', runScan);
-const SPEED_KEY = 'player-detector:scan-speed';
-$('scan-speed').value = localStorage.getItem(SPEED_KEY) ?? 'auto';
-if (!$('scan-speed').value) $('scan-speed').value = 'auto';
-$('scan-speed').addEventListener('change', () => {
-  localStorage.setItem(SPEED_KEY, $('scan-speed').value);
-  renderSpeedInfo();
-});
-attachToggle($('speed-info-toggle'), $('speed-info'));
 $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
 $('help-toggle').addEventListener('click', () => $('help').showModal());

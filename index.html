@@ -5,18 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612152104">
+<link rel="stylesheet" href="src/style.css?v=202612152122">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612152104",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612152104",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612152104",
-    "./src/points_model.js": "./src/points_model.js?v=202612152104",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612152104",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612152104",
-    "./src/scan_speeds.js": "./src/scan_speeds.js?v=202612152104",
-    "./src/scanner.js": "./src/scanner.js?v=202612152104",
-    "./src/toggle.js": "./src/toggle.js?v=202612152104"
+    "./src/app.js": "./src/app.js?v=202612152122",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612152122",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612152122",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612152122",
+    "./src/points_model.js": "./src/points_model.js?v=202612152122",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612152122",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612152122",
+    "./src/scanner.js": "./src/scanner.js?v=202612152122"
   }
 }</script>
 <!-- release:end -->
@@ -58,31 +57,7 @@
     <section id="suggest-box">
       <div class="suggest-head">
         <button id="suggest" disabled>Suggest pulls</button>
-        <label class="speed">Speed
-          <select id="scan-speed">
-            <option value="auto">Auto</option>
-            <option value="16">16×</option>
-            <option value="8">8×</option>
-            <option value="4">4×</option>
-            <option value="2">2×</option>
-            <option value="1">1×</option>
-          </select>
-        </label>
-        <button id="speed-info-toggle" class="info" aria-expanded="false" aria-controls="speed-info" title="About scan speeds">ⓘ</button>
         <span id="suggest-summary" class="muted"></span>
-      </div>
-      <p id="speed-note" class="muted"></p>
-      <div id="speed-info" hidden>
-        <p>The scan plays the video fast and measures how the camera moves between frames. Faster means a quicker
-          scan, but some browsers can't hand back enough frames at high speed, and frames that come too far apart
-          can't be measured, so a pull there can be missed.</p>
-        <table>
-          <thead><tr><th>Speed</th><th class="time">Time<br><small>90-min game</small></th><th>Trade-off</th></tr></thead>
-          <tbody id="speed-table"></tbody>
-        </table>
-        <p><strong>Forcing a fixed speed:</strong> the scan finishes when you expect, and never slows down or goes
-          back. If the browser can't keep up, a warning appears during the scan and at the end, with how much could
-          be checked. <strong>Auto</strong> trades a predictable time for coverage.</p>
       </div>
       <div id="scan" hidden>
         <div id="scan-preview"></div>
@@ -93,8 +68,9 @@
           <button id="scan-cancel">Cancel</button>
         </div>
       </div>
-      <p id="suggest-help" class="muted">Plays the video fast in this tab to find where the camera swings to
-        follow a pull. Keep this tab visible while it runs. Suggestions are only hints: check each one.</p>
+      <p id="suggest-help" class="muted">Reads the video's frames on this computer to find where the camera
+        swings to follow a pull. You can switch tabs while it runs (Safari goes faster while this tab is visible).
+        Suggestions are only hints: check each one.</p>
       <ol id="suggestions"></ol>
     </section>
     <details id="clock-box">

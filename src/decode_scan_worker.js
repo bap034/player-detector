@@ -1,10 +1,14 @@
-// PROTOTYPE: scans a video for camera pan by decoding its frames with WebCodecs in a worker, instead of
-// playing it. No playback means no speed cap, and a worker is not tied to the page being drawn, so the
-// scan can keep going while the tab is hidden.
+// Scans a video for camera pan by decoding its frames with WebCodecs in a worker, instead of playing it.
+// No playback means no speed cap, and a worker is not tied to the page being drawn, so the scan keeps
+// going while the tab is hidden. Used through decode_scanner.js.
 //
-// Message in: {file}. Messages out: {type: 'progress', ...}, {type: 'done', ...}, {type: 'error', message}.
-import {readVideoTrack} from './mp4_demux.js';
-import {THUMB_WIDTH, THUMB_HEIGHT, toGray, createPanAccumulator} from './pull_detector.js';
+// Message in: {file}. Messages out: {type: 'setup'|'progress'|'done', ...}, {type: 'error', message}.
+
+// Load the helpers at this worker's own version (?v=...): the page's import map doesn't reach workers.
+// The message handler is set first and waits for them, so a message sent right away is not missed.
+const version = self.location.search;
+const helpers = Promise.all([import(`./mp4_demux.js${version}`), import(`./pull_detector.js${version}`)])
+  .then(([demux, detector]) => ({...demux, ...detector}));
 
 const ANALYZE_STEP = 0.1;           // seconds of video between analyzed frames (all are decoded)
 const READ_BLOCK = 16 * 1024 * 1024; // bytes read from the file at a time
@@ -12,13 +16,13 @@ const MAX_QUEUE = 16;               // decode requests waiting at once
 
 self.onmessage = async ({data: {file}}) => {
   try {
-    self.postMessage({type: 'done', ...await scan(file)});
+    self.postMessage({type: 'done', ...await scan(file, await helpers)});
   } catch (problem) {
     self.postMessage({type: 'error', message: `${problem.name ?? 'Error'}: ${problem.message ?? String(problem)}`});
   }
 };
 
-async function scan(file) {
+async function scan(file, {readVideoTrack, THUMB_WIDTH, THUMB_HEIGHT, toGray, createPanAccumulator}) {
   const started = performance.now();
   const read = async (offset, length) => new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
   const track = await readVideoTrack(read, file.size);

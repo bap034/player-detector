@@ -45,21 +45,7 @@ aside { width: 430px; border-left: 1px solid var(--line); padding: 10px; overflo
 .actions button { flex: 1; padding: 9px; }
 #suggest-box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 .suggest-head { display: flex; align-items: center; gap: 10px; }
-.speed { font-size: 12px; color: var(--muted); }
 select { background: #0f1216; color: var(--text); border: 1px solid #3a4352; border-radius: 4px; padding: 2px 4px; font: inherit; }
-button.info { padding: 1px 7px; border-radius: 50%; font-size: 13px; line-height: 1.4; }
-button.info[aria-expanded="true"] { background: #1d4e7a; border-color: #4a9ede; }
-#speed-note { font-size: 12px; margin: 6px 0 0; color: var(--text); }
-#speed-info { font-size: 12px; margin-top: 8px; padding: 8px 10px; background: #12161c; border: 1px solid var(--line); border-radius: 6px; }
-#speed-info p { margin: 0 0 8px; }
-#speed-info p:last-child { margin: 8px 0 0; }
-#speed-info table { width: 100%; border-collapse: collapse; }
-#speed-info th { text-align: left; color: var(--muted); font-weight: 500; padding: 3px 6px 3px 0; border-bottom: 1px solid var(--line); }
-#speed-info td { padding: 4px 6px 4px 0; vertical-align: top; border-bottom: 1px solid #20262f; }
-#speed-info td:first-child { white-space: nowrap; font-weight: 600; }
-#speed-info .time, #speed-info td:nth-child(2) { white-space: nowrap; }
-#speed-info th small { font-size: 11px; font-weight: 400; }
-#speed-info td.wrap { white-space: normal; min-width: 4.5em; }
 #suggest-help { font-size: 11px; font-style: italic; margin: 8px 0 0; }
 #scan { display: flex; gap: 10px; margin-top: 8px; align-items: flex-start; }
 #scan-preview { width: 160px; height: 90px; background: #000; border-radius: 4px; overflow: hidden; flex: none; }
