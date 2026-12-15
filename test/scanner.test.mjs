@@ -1,15 +1,5 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {slowerRate} from '../src/scanner.js';
-
-test('slowerRate steps down far enough to close the frame gap', () => {
-  assert.equal(slowerRate(16, 0.4), 8);     // a bit too sparse: halve
-  assert.equal(slowerRate(16, 1.6), 2);     // 4x too sparse and more: jump down
-  assert.equal(slowerRate(16, 4), 1);
-  assert.equal(slowerRate(2, 0.5), 1);
-  assert.equal(slowerRate(1, 0.5), null);   // nothing slower to try
-});
-
 test('time left comes from recent actual progress, not the playback rate', async () => {
   const {createPaceTracker} = await import('../src/scanner.js');
   const pace = createPaceTracker();

@@ -107,6 +107,21 @@ export function createPanAccumulator({width = THUMB_WIDTH, height = THUMB_HEIGHT
       for (let second = 0; second < seconds; second++) if (counts[second]) covered++;
       return {measured, skipped, coverage: Math.round((covered / seconds) * 1000) / 1000};
     },
+    /** Stretches with nothing measured, as [start, end) whole seconds: where to go back over. */
+    holes(durationSeconds = sums.length) {
+      const seconds = Math.max(1, Math.ceil(durationSeconds));
+      const found = [];
+      let start = null;
+      for (let second = 0; second <= seconds; second++) {
+        const empty = second < seconds && !counts[second];
+        if (empty && start === null) start = second;
+        if (!empty && start !== null) {
+          found.push([start, second]);
+          start = null;
+        }
+      }
+      return found;
+    },
     /** Mean pan in thumbnail px/s for each whole second; 0 where nothing was measured. */
     series(durationSeconds = sums.length) {
       const length = Math.max(Math.ceil(durationSeconds), sums.length);

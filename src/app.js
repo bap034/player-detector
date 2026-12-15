@@ -207,26 +207,40 @@ function suggestionStates() {
   });
 }
 
-/** What to tell the user mid-scan when the browser is not giving enough frames, or '' if all is well. */
-function scanWarning({adaptive, slowed, retrying, coverage, rate}) {
-  const measured = coverage === null ? null : Math.round(coverage * 100);
+/** "16× → 8× → 16×" */
+function speedsUsed(rates) {
+  return rates.map(rate => `${rate}×`).join(' → ');
+}
+
+/** "frames every 1.6 s of video at 16×, 0.05 s at 8×": how far apart the browser's frames were. */
+function frameSpacing(rates, gaps) {
+  const parts = [...new Set(rates)].filter(rate => gaps[rate] !== undefined)
+    .map((rate, index) => `${index ? '' : 'frames every '}${gaps[rate] < 0.1 ? gaps[rate].toFixed(2) : gaps[rate].toFixed(1)} s${index ? '' : ' of video'} at ${rate}×`);
+  return parts.join(', ');
+}
+
+/**
+ * What to tell the user mid-scan when the browser is not giving enough frames, or '' if all is well.
+ * The scan follows the camera by comparing frames under a second of video apart; a browser that hands
+ * back fewer frames at speed leaves gaps where nothing can be checked.
+ */
+function scanWarning({adaptive, slowed, filling, coverage, rate, rates}) {
+  const checked = coverage === null ? null : Math.round(coverage * 100);
+  const low = coverage !== null && coverage < MIN_COVERAGE;
   if (!adaptive) {
-    return coverage !== null && coverage < MIN_COVERAGE
-      ? `Only ${measured}% of the video so far could be measured at ${rate}×, so pulls may be missed. ` +
-        'Auto speed would slow down to measure more.'
+    return low
+      ? `At ${rate}×, this browser skips too many frames to follow the camera: only ${checked}% of the video so far ` +
+        'could be checked, so pulls in the rest will be missed. Auto would slow down to check more.'
       : '';
   }
-  if (retrying) {
-    return 'Too little could be measured at speed, so the scan is going over the video again at normal speed. ' +
-      'This takes as long as the video. Chrome scans much faster.';
-  }
-  if (coverage !== null && coverage < MIN_COVERAGE) {
-    return `Only ${measured}% of the video so far could be measured, so pulls may be missed. ` +
-      (rate > 1 ? 'The scan will go over it again at normal speed if needed. ' : '') + 'Chrome scans most reliably.';
+  if (filling) return '';   // the progress line already says what is happening
+  if (low) {
+    return `Only ${checked}% of the video so far could be checked: this browser is skipping frames, and the ` +
+      'camera cannot be followed across the gaps. The scan goes back over them at the end.';
   }
   if (slowed) {
-    return `This browser is giving frames too slowly for full speed, so the scan slowed to ${rate}× and will take longer. ` +
-      'Chrome scans at 16×.';
+    return `This browser skips frames at ${rates[0]}×, so the scan slowed to ${rate}× and went back over what it ` +
+      'missed. It speeds up again when it can.';
   }
   return '';
 }
@@ -251,9 +265,13 @@ async function runScan() {
       onProgress: (fraction, seconds, extra) => {
         $('scan-progress').value = fraction;
         const left = extra.secondsLeft;
+        const where = extra.filling
+          ? `Going back over parts the browser skipped: ${M.formatTime(extra.filling.done)} of ` +
+            `${M.formatTime(extra.filling.total)} at ${extra.rate}×`
+          : `${M.formatTime(seconds)} of ${M.formatTime(video.duration)} at ${extra.rate}×`;
         $('scan-text').textContent = extra.paused
           ? 'Paused: this tab is hidden. Come back to it to continue.'
-          : `${M.formatTime(seconds)} of ${M.formatTime(video.duration)} at ${extra.rate}×` +
+          : where +
             (left === null ? ' · estimating time left…' : ` · ~${M.formatTime(left)} left`);
         const warning = scanWarning(extra);
         $('scan-warning').hidden = !warning;
@@ -261,16 +279,19 @@ async function runScan() {
       },
     });
     scan = {pan: result.pan, duration_s: result.duration_s, scannedAt: new Date().toISOString(), dismissed: [],
-      coverage: result.coverage, rate: result.rate, frames: result.frames};
+      coverage: result.coverage, rate: result.rate, rates: result.rates, gaps: result.gaps, frames: result.frames};
     saveScan();
     const open = suggestionStates().filter(item => item.state === 'open').length;
+    const checked = Math.round(result.coverage * 100);
+    const filled = result.filled_s ? `, then ${M.formatTime(result.filled_s)} gone back over at 1×` : '';
+    const details = `speeds ${speedsUsed(result.rates)}${filled}; ${frameSpacing(result.rates, result.gaps)}`;
     if (result.coverage < MIN_COVERAGE) {
-      say(`Scan could only measure ${Math.round(result.coverage * 100)}% of the video in this browser ` +
-        `(${result.frames} frames, ${result.measured} usable, ending at ${result.rate}×), so pulls may be missing. ` +
-        (speed === 'auto' ? 'Chrome gives the most reliable scan.' : 'Auto speed would slow down to measure more.'), {error: true});
+      say(`Scan could only check ${checked}% of the video: this browser skipped too many frames to follow the ` +
+        `camera (${details}; it needs them under 1 s apart), so pulls may be missing. ` +
+        (speed === 'auto' ? 'Chrome gives the most reliable scan.' : 'Auto would slow down to check more.'), {error: true});
     } else {
       say(`Scan done: ${suggestPulls(scan.pan).length} possible pull(s), ${open} not marked yet ` +
-        `(measured ${Math.round(result.coverage * 100)}% at ${result.rate}×)`);
+        `(checked ${checked}% · ${details})`);
     }
   } catch (problem) {
     say(problem.name === 'AbortError' ? 'Scan cancelled' : `Scan failed: ${problem.message}`, {error: problem.name !== 'AbortError'});
@@ -328,7 +349,7 @@ function renderSuggestions() {
     return;
   }
   const open = items.filter(item => item.state === 'open').length;
-  const partial = scan.coverage !== undefined && scan.coverage < MIN_COVERAGE ? ` · only ${Math.round(scan.coverage * 100)}% measured` : '';
+  const partial = scan.coverage !== undefined && scan.coverage < MIN_COVERAGE ? ` · only ${Math.round(scan.coverage * 100)}% checked` : '';
   $('suggest-summary').textContent = scanAbort ? 'Scanning…' : `${items.length} found · ${open} to check${partial}`;
   for (const item of items) {
     const row = document.createElement('li');

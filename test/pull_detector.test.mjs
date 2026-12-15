@@ -57,6 +57,14 @@ test('stats report how much of the video was measured', () => {
   assert.deepEqual(accumulator.stats(10), {measured: 20, skipped: 1, coverage: 0.6});
 });
 
+test('holes are the stretches nothing was measured in', () => {
+  const accumulator = P.createPanAccumulator();
+  for (let frame = 0; frame <= 20; frame++) accumulator.add(stripes(frame), 3 + frame / 4);   // seconds 3-8
+  accumulator.add(stripes(0), 12);
+  for (let frame = 1; frame <= 4; frame++) accumulator.add(stripes(frame), 12 + frame / 4);    // second 12-13
+  assert.deepEqual(accumulator.holes(15.5), [[0, 3], [9, 12], [14, 16]]);
+});
+
 test('bursts start high and continue while above the lower threshold', () => {
   const pan = [0, 2, 9, 4, 3, 1, 0, 20, 20, 0];
   assert.deepEqual(P.findBursts(pan, P.DEFAULTS), [

@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612150711">
+<link rel="stylesheet" href="src/style.css?v=202612150738">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612150711",
-    "./src/points_model.js": "./src/points_model.js?v=202612150711",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612150711",
-    "./src/scan_speeds.js": "./src/scan_speeds.js?v=202612150711",
-    "./src/scanner.js": "./src/scanner.js?v=202612150711",
-    "./src/toggle.js": "./src/toggle.js?v=202612150711"
+    "./src/app.js": "./src/app.js?v=202612150738",
+    "./src/points_model.js": "./src/points_model.js?v=202612150738",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612150738",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612150738",
+    "./src/scan_speeds.js": "./src/scan_speeds.js?v=202612150738",
+    "./src/scanner.js": "./src/scanner.js?v=202612150738",
+    "./src/toggle.js": "./src/toggle.js?v=202612150738"
   }
 }</script>
 <!-- release:end -->
@@ -78,8 +79,8 @@
           <tbody id="speed-table"></tbody>
         </table>
         <p><strong>Forcing a fixed speed:</strong> the scan finishes when you expect, and never slows down or goes
-          back. If the browser can't keep up, a warning appears during the scan and at the end, with how much was
-          measured. <strong>Auto</strong> trades a predictable time for coverage.</p>
+          back. If the browser can't keep up, a warning appears during the scan and at the end, with how much could
+          be checked. <strong>Auto</strong> trades a predictable time for coverage.</p>
       </div>
       <div id="scan" hidden>
         <div id="scan-preview"></div>

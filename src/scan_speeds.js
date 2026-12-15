@@ -38,12 +38,12 @@ export function speedTable() {
   const timeCell = rate => about(scanSeconds(GAME_SECONDS, rate));
   return [
     {label: 'Auto', time: `${timeCell(16).replace(' min', '')} to ${Math.round(GAME_SECONDS / 60)} min`,
-      tradeoff: 'Adjusts to the browser: slows down and goes back over anything it could not measure. Most complete; time is less predictable.'},
+      tradeoff: 'Adjusts to the browser: slows down and goes back over anything it missed, and speeds up again when it can. Most complete; time is less predictable.'},
     {label: '16×', time: timeCell(16),
-      tradeoff: 'Fastest and predictable. Some browsers cannot keep up, so parts may go unmeasured and pulls be missed.'},
+      tradeoff: 'Fastest and predictable. Some browsers cannot keep up, so parts may go unchecked and pulls be missed.'},
     {label: '8×', time: timeCell(8), tradeoff: 'Half the speed of 16×, more frames kept. Still never adjusts.'},
     {label: '4×', time: timeCell(4), tradeoff: 'A safer fixed speed for a browser that struggles at 8× or 16×.'},
     {label: '2×', time: timeCell(2), tradeoff: 'Slow but predictable.'},
-    {label: '1×', time: timeCell(1), tradeoff: 'Plays at normal speed: the most this browser can measure, as long as the video.'},
+    {label: '1×', time: timeCell(1), tradeoff: 'Plays at normal speed: the most this browser can check, as long as the video.'},
   ];
 }

@@ -51,16 +51,27 @@ Each suggestion shows on the timeline and in the list:
 The scan result is saved in the browser with your marks, so reopening the video does not rescan.
 
 **Browsers.** The scan needs frames no more than about a third of a second apart in video time. Browsers
-differ in how many frames they hand back when playing fast, so the scan watches the spacing and slows
-itself down (16× → 8× → … → 1×) when frames arrive too sparsely, rewinding over what it missed; a fast
-scan that still measured under 80% of the video is redone once at 1×. If even that measures under 80%, the
-page says so rather than reporting no pulls. Chrome has scanned at the full 16×; Safari may scan slower.
+differ in how many frames they hand back when playing fast, so on **Auto** the scan watches the spacing
+(`src/rate_control.js`):
+
+- It ignores the first 1.5 s after any start, rewind or speed change, when playback is uneven anyway.
+- If frames stay too far apart for 2 s, it slows down one step (16× → 8× → 4× → 2× → 1×) and goes back over
+  the stretch it missed.
+- If frames stay comfortably close for 5 s, it speeds back up one step. A speed that has failed twice is not
+  tried again in that scan.
+- At the end, any stretch that still could not be checked (a hiccup as playback starts, a stall) is gone back
+  over once at 1×: only those stretches, not the whole video. If the scan still checked under 80% of the
+  video, the page says so rather than reporting no pulls.
+
+The result names the speeds used and how far apart the frames were at each (for example
+"speeds 16× → 8× → 16×; frames every 0.13 s of video at 16×, 0.05 s at 8×"), which shows what a browser
+can do. Chrome has scanned at the full 16×; Safari may scan slower.
 
 The **Speed** menu next to the button picks **Auto** (the above) or a fixed 16×, 8×, 4×, 2× or 1×. A note
 under it says what the chosen speed does and how long it will take for the open video; the **ⓘ** button
 next to it opens a comparison of all the speeds: time, benefits and risks. A fixed
 speed never slows down or retries, so it finishes when you expect; while it runs, a warning appears if too
-little of the video is being measured. During any scan the time left is estimated from how fast the scan
+little of the video can be checked. During any scan the time left is estimated from how fast the scan
 has actually been moving through the video over the last few seconds.
 
 **How it works.** A camera that follows play (Veo and similar) swings hard sideways to follow a pull's long
