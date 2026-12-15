@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: decode scan</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; background: #111418; color: #e6e9ee; max-width: 760px; margin: 24px auto; padding: 0 16px; }
+  button, input { font: inherit; }
+  progress { width: 100%; }
+  pre { background: #1a1f26; padding: 10px; border-radius: 6px; white-space: pre-wrap; font-size: 13px; }
+  .muted { color: #9aa4b2; }
+</style>
+</head>
+<body>
+<h1>Prototype: scan by decoding frames</h1>
+<p class="muted">Decodes the video's frames directly (WebCodecs, in a background worker) instead of playing it. Nothing is
+  uploaded.</p>
+<p class="muted"><strong>To test:</strong> pick a video, let it run for about 10 seconds, then switch to another tab
+  (or minimize the window) for 20 seconds or more, and come back. When it's done, press <em>Copy log</em> and send it.
+  The log shows how fast it went while visible and while hidden.</p>
+<p><input type="file" id="file" accept="video/mp4,video/quicktime,.mp4,.mov">
+  <button id="cancel" disabled>Cancel</button> <button id="copy">Copy log</button></p>
+<progress id="progress" value="0"></progress>
+<p id="text" class="muted">Pick a video to start.</p>
+<pre id="log"></pre>
+<script type="module">
+import {suggestPulls} from '../src/pull_detector.js';
+import {formatTime} from '../src/points_model.js';
+
+const $ = id => document.getElementById(id);
+const now = () => performance.timeOrigin + performance.now();   // the same clock the worker stamps with
+let worker = null;
+let run = null;   // {start, samples: [{at, time}], changes: [{at, state}], lastLogged}
+
+const elapsed = at => `+${((at - run.start) / 1000).toFixed(0)}s`.padEnd(6);
+const log = line => { $('log').textContent += line + '\n'; };
+const stateAt = at => run.changes.filter(change => change.at <= at).at(-1)?.state ?? 'visible';
+
+document.addEventListener('visibilitychange', () => {
+  if (!run) return;
+  const at = now();
+  const latest = run.samples.at(-1)?.time ?? 0;
+  run.changes.push({at, state: document.visibilityState});
+  log(`${elapsed(at)} tab ${document.visibilityState.toUpperCase()} at ${formatTime(latest)} of the video`);
+});
+
+/**
+ * Video seconds per wall second while visible and while hidden. Between two progress messages the scan
+ * is taken to move at a steady pace, and that stretch is split at any visibility change inside it, so a
+ * worker that froze while hidden shows as slow while hidden (not as a slow visible stretch afterwards).
+ */
+function paceByState() {
+  const totals = {visible: {wall: 0, video: 0}, hidden: {wall: 0, video: 0}};
+  for (let i = 1; i < run.samples.length; i++) {
+    const a = run.samples[i - 1];
+    const b = run.samples[i];
+    const speed = (b.time - a.time) / (b.at - a.at);
+    const cuts = [a.at, ...run.changes.map(change => change.at).filter(at => at > a.at && at < b.at), b.at];
+    for (let j = 1; j < cuts.length; j++) {
+      const bucket = totals[stateAt(cuts[j - 1]) === 'hidden' ? 'hidden' : 'visible'];
+      bucket.wall += (cuts[j] - cuts[j - 1]) / 1000;
+      bucket.video += speed * (cuts[j] - cuts[j - 1]);
+    }
+  }
+  return totals;
+}
+
+function longestPause() {
+  let longest = 0;
+  for (let i = 1; i < run.samples.length; i++) longest = Math.max(longest, run.samples[i].at - run.samples[i - 1].at);
+  return longest / 1000;
+}
+
+function record(at, time) {
+  run.samples.push({at, time});
+  if (at - run.lastLogged >= 10000) {
+    const previous = run.samples.findLast(sample => sample.at <= run.lastLogged) ?? run.samples[0];
+    const speed = (time - previous.time) / Math.max(0.001, (at - previous.at) / 1000);
+    log(`${elapsed(at)} at ${formatTime(time)} · ${speed.toFixed(1)}× over the last ${((at - previous.at) / 1000).toFixed(0)} s · ${stateAt(at)}`);
+    run.lastLogged = at;
+  }
+}
+
+function fail(message) {
+  $('text').textContent = `Failed: ${message}`;
+  log(`${run ? elapsed(now()) : ''} FAILED: ${message}`);
+  $('cancel').disabled = true;
+}
+
+$('file').addEventListener('change', () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  worker?.terminate();
+  $('log').textContent = '';
+  run = {start: now(), samples: [{at: now(), time: 0}], changes: [{at: now(), state: document.visibilityState}], lastLogged: now()};
+  log(`${new Date().toLocaleString()} · ${navigator.userAgent}`);
+  log(`${file.name}: ${(file.size / 1e9).toFixed(2)} GB`);
+  if (!('VideoDecoder' in window)) return fail('this browser has no WebCodecs VideoDecoder');
+  worker = new Worker(new URL('../src/decode_scan_worker.js', import.meta.url), {type: 'module'});
+  worker.onerror = event => fail(`worker could not run: ${event.message || 'no details (module workers or WebCodecs in workers unsupported?)'}`);
+  $('cancel').disabled = false;
+  worker.onmessage = ({data}) => {
+    if (data.type === 'setup') {
+      log(`codec ${data.codec} ${data.width}×${data.height} · ${formatTime(data.duration)} · ${data.samples} frames, ` +
+        `a keyframe every ${(data.duration / data.keyframes).toFixed(1)} s · decoder waits by ${data.waits}`);
+    } else if (data.type === 'progress') {
+      record(data.at, data.time);
+      $('progress').value = data.time / data.duration;
+      $('text').textContent = `${formatTime(data.time)} of ${formatTime(data.duration)} · ` +
+        `${(data.time / data.wall_s).toFixed(1)}× real time · ${data.decoded} frames decoded`;
+    } else if (data.type === 'done') {
+      record(data.at, data.duration_s);
+      $('progress').value = 1;
+      $('cancel').disabled = true;
+      const pace = paceByState();
+      const speed = state => pace[state].wall >= 1
+        ? `${(pace[state].video / pace[state].wall).toFixed(1)}× for ${pace[state].wall.toFixed(0)} s` : 'never hidden';
+      const pulls = suggestPulls(data.pan);
+      $('text').textContent = `Done in ${formatTime(data.wall_s)}: ${(data.duration_s / data.wall_s).toFixed(1)}× real time.`;
+      log('— result —');
+      log(`done in ${data.wall_s.toFixed(1)} s for ${formatTime(data.duration_s)} of video: ${(data.duration_s / data.wall_s).toFixed(1)}× real time`);
+      log(`speed while visible: ${speed('visible')} · while hidden: ${speed('hidden')}`);
+      log(`longest gap between progress updates: ${longestPause().toFixed(1)} s (about 0.25 s when running smoothly)`);
+      log(`${data.frames} frames decoded, ${data.analyzed} analyzed · checked ${Math.round(data.coverage * 100)}%`);
+      log(`${pulls.length} possible pulls: ${pulls.map(pull => formatTime(pull.time_s)).join(', ')}`);
+      window.result = data;
+    } else {
+      fail(data.message);
+    }
+  };
+  worker.postMessage({file});
+  $('text').textContent = 'Starting…';
+});
+
+$('cancel').addEventListener('click', () => {
+  worker?.terminate();
+  worker = null;
+  $('cancel').disabled = true;
+  $('text').textContent = 'Cancelled.';
+  if (run) log(`${elapsed(now())} cancelled`);
+});
+
+$('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('log').textContent);
+    $('copy').textContent = 'Copied';
+  } catch {
+    getSelection().selectAllChildren($('log'));
+    $('copy').textContent = 'Selected: press ⌘C';
+  }
+  setTimeout(() => { $('copy').textContent = 'Copy log'; }, 2000);
+});
+</script>
+</body>
+</html>
