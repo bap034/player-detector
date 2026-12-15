@@ -1,0 +1,84 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import * as P from '../src/pull_detector.js';
+
+const fixture = JSON.parse(readFileSync(new URL('./fixtures/veo_pan_16x.json', import.meta.url)));
+
+// A synthetic thumbnail: vertical stripes whose brightness depends on x + offset, so shifting the
+// offset is a pure horizontal camera pan.
+function stripes(offset, width = P.THUMB_WIDTH, height = P.THUMB_HEIGHT) {
+  const gray = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) gray[y * width + x] = Math.round(128 + 100 * Math.sin((x + offset) / 3.7));
+  }
+  return gray;
+}
+
+test('toGray weights RGB like luma', () => {
+  assert.deepEqual([...P.toGray(new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255]), 3)], [255, 0, 76]);
+});
+
+test('horizontalShift recovers a pan in either direction', () => {
+  const base = P.columnProfile(stripes(0), P.THUMB_WIDTH, P.THUMB_HEIGHT);
+  for (const shift of [-7, -2, 0, 3, 9]) {
+    const moved = P.columnProfile(stripes(shift), P.THUMB_WIDTH, P.THUMB_HEIGHT);
+    // the camera turning so content moves left by `shift` means a[x] lines up with b[x - shift]
+    assert.equal(P.horizontalShift(base, moved), shift === 0 ? 0 : -shift, `shift ${shift}`);
+  }
+});
+
+test('the accumulator turns frames into per-second pan speed', () => {
+  const accumulator = P.createPanAccumulator();
+  // 0-2 s still, 2-3 s panning 2 px every 0.1 s (20 px/s), 3-4 s still. A frame's motion is
+  // measured against the frame before it and counted in the second the frame falls in.
+  let offset = 0;
+  for (let frame = 0; frame < 40; frame++) {
+    const time = frame / 10;
+    if (time >= 2 && time < 3) offset += 2;
+    accumulator.add(stripes(offset), time);
+  }
+  assert.deepEqual(accumulator.series(4), [0, 0, 20, 0]);
+});
+
+test('the accumulator ignores seeks and repeated frames', () => {
+  const accumulator = P.createPanAccumulator();
+  accumulator.add(stripes(0), 1);
+  accumulator.add(stripes(5), 1);     // same time: no measurement
+  accumulator.add(stripes(9), 5);     // 4 s gap: a seek, not a pan
+  assert.deepEqual(accumulator.series(6), [0, 0, 0, 0, 0, 0]);
+});
+
+test('bursts start high and continue while above the lower threshold', () => {
+  const pan = [0, 2, 9, 4, 3, 1, 0, 20, 20, 0];
+  assert.deepEqual(P.findBursts(pan, P.DEFAULTS), [
+    {start: 2, end: 4, peak: 9, total: 16},
+    {start: 7, end: 8, peak: 20, total: 40},
+  ]);
+});
+
+test('suggestions need a strong, long pan, and a follow-up pan is the same play', () => {
+  const pan = new Array(120).fill(0);
+  pan.splice(10, 4, 15, 20, 15, 10);     // pull: total 60
+  pan.splice(20, 3, 12, 14, 12);         // camera re-framing 6 s later: merged away
+  pan.splice(60, 6, 8, 8, 8, 8, 8, 8);   // slow drift: total 48 but peak 8
+  pan.splice(100, 3, 30, 30, 30);        // another pull
+  assert.deepEqual(P.suggestPulls(pan).map(s => [s.time_s, s.strength]), [[7, 1.5], [97, 2.3]]);
+});
+
+test('on real Veo footage every marked pull is suggested within 5 s', () => {
+  const suggestions = P.suggestPulls(fixture.pan);
+  for (const pull of fixture.marked_pulls_s) {
+    const nearest = Math.min(...suggestions.map(s => Math.abs(s.time_s - pull)));
+    assert.ok(nearest <= 5, `pull at ${pull}: nearest suggestion ${nearest} s away`);
+  }
+});
+
+test('on real Veo footage the only extras are the late unmarked pull and one long huck', () => {
+  const suggestions = P.suggestPulls(fixture.pan).map(s => s.time_s);
+  const near = (time, target) => Math.abs(time - target) <= 5;
+  const unexplained = suggestions.filter(time =>
+    !fixture.marked_pulls_s.some(pull => near(time, pull)) && !near(time, fixture.unmarked_pull_s) && !near(time, fixture.huck_s));
+  assert.deepEqual(unexplained, []);
+  assert.equal(suggestions.length, 7);
+});

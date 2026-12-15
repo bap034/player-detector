@@ -37,8 +37,29 @@ length), since the video itself is never saved:
 - If the open video's name or size differs from the one the points were marked on, the page asks before
   using them.
 
-Planned next: suggest pulls automatically (both lines standing still on their goal lines), then find a
-chosen player within each point starting from the pull, then cut per-point clips in the browser.
+## Step 1b: let it suggest the pulls
+
+**Suggest pulls** plays the video at 16× in the page (a 90-minute game takes about 6 minutes; keep the
+tab visible, since browsers pause video in hidden tabs) and lists the moments that look like a pull.
+Each suggestion shows on the timeline and in the list:
+
+- click its time to jump a couple of seconds before it;
+- **Add point** starts a point there (then press `s` at the exact release to fine-tune), or press `n`
+  yourself: any point starting within 10 s of a suggestion counts as handling it;
+- **✕** dismisses it. Suggestions inside a finished point are labelled as probably a long throw.
+
+The scan result is saved in the browser with your marks, so reopening the video does not rescan.
+
+**How it works.** A camera that follows play (Veo and similar) swings hard sideways to follow a pull's long
+flight, a few seconds after the throw, while between points it holds still. The scan measures how fast the
+background (the top half of the frame: sky, trees, tents) slides sideways, frame to frame, on 96×54
+grayscale thumbnails, and suggests a pull 3 s before each strong, sustained pan. On a 13:46 Veo clip with
+5 hand-marked pulls it suggested all 5 (within 4 s, most within 1 s), one unmarked pull at the end of the
+clip, and one false alarm: a long throw mid-point. A fixed camera that never pans will get no suggestions
+from this; that needs a different signal (planned: players standing still on the goal lines).
+
+Planned next: find a chosen player within each point starting from the pull, then cut per-point clips in
+the browser.
 
 ## Export format (`player-detector/points` v1)
 
@@ -66,6 +87,10 @@ chosen player within each point starting from the pull, then cut per-point clips
 ## Code
 
 - `src/points_model.js`: the document model. Pure functions, no DOM, so other tools and node can import it.
+- `src/pull_detector.js`: camera-pan measurement and pull suggestions. Pure functions, no DOM.
+- `src/scanner.js`: plays the video fast and feeds frames to the detector.
+- `test/fixtures/veo_pan_16x.json`: per-second pan numbers (no footage) from a real Veo clip, with its
+  hand-marked pulls, so the detector is checked against real data.
 - `src/app.js`, `index.html`, `src/style.css`: the page. No framework, no build step.
 - `test/`: `npm test` (node's built-in test runner; Node 20+).
 

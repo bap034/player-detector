@@ -1,6 +1,8 @@
 // The page: wires the video, keys, timeline and list to the pure points model. All state changes go
 // through commit(), which keeps undo history, autosaves and redraws.
 import * as M from './points_model.js';
+import {suggestPulls} from './pull_detector.js';
+import {scanVideo} from './scanner.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -14,6 +16,9 @@ let redoStack = [];
 let selectedId = null;
 let storageKey = null;
 let objectUrl = null;
+let scan = null;            // {pan, duration_s, dismissed: [time_s]} for the open video, or null
+let scanAbort = null;
+const SUGGESTION_MATCH_SECONDS = 10;   // a point starting this close to a suggestion has handled it
 let pendingImport = null;   // points imported before their video was opened
 
 // ---- status ----
@@ -75,6 +80,7 @@ function save() {
 
 function openVideo(file) {
   if (!file) return;
+  scanAbort?.abort();
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = URL.createObjectURL(file);   // a local reference: the file is read in place, never uploaded
   video.src = objectUrl;
@@ -109,7 +115,8 @@ function openVideo(file) {
       message = `Imported ${doc.points.length} point(s) for ${file.name}` +
         (restored?.points.length ? ` (replacing ${restored.points.length} saved here; z to undo)` : '');
     }
-    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv']) $(id).disabled = false;
+    scan = loadScan();
+    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv', 'suggest']) $(id).disabled = false;
     render();
     say(message);
   };
@@ -158,6 +165,138 @@ function changeRate(direction) {
 }
 
 // ---- marking ----
+
+// ---- pull suggestions ----
+
+function scanKey() {
+  return storageKey && `${storageKey}:scan`;
+}
+
+function loadScan() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(scanKey()) ?? 'null');
+    return Array.isArray(saved?.pan) ? {...saved, dismissed: saved.dismissed ?? []} : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveScan() {
+  if (!scanKey()) return;
+  try {
+    if (scan) localStorage.setItem(scanKey(), JSON.stringify(scan));
+  } catch {
+    // the scan is a convenience; losing it only means scanning again
+  }
+}
+
+/** Suggestions with what has become of each: open, marked (a point starts near it), inside, dismissed. */
+function suggestionStates() {
+  if (!scan) return [];
+  return suggestPulls(scan.pan).map(suggestion => {
+    const time = suggestion.time_s;
+    const marked = doc.points.find(point => Math.abs(point.start_s - time) <= SUGGESTION_MATCH_SECONDS);
+    if (marked) return {...suggestion, state: 'marked', point: marked};
+    const inside = M.pointAt(doc, time);
+    if (inside && inside.end_s !== null) return {...suggestion, state: 'inside', point: inside};
+    if (scan.dismissed.includes(time)) return {...suggestion, state: 'dismissed'};
+    return {...suggestion, state: 'open'};
+  });
+}
+
+async function runScan() {
+  if (scanAbort) return;
+  scanAbort = new AbortController();
+  $('scan').hidden = false;
+  $('suggest').disabled = true;
+  $('scan-progress').value = 0;
+  $('scan-text').textContent = 'Starting…';
+  const started = performance.now();
+  try {
+    const result = await scanVideo(objectUrl, {
+      preview: $('scan-preview'),
+      signal: scanAbort.signal,
+      onProgress: (fraction, seconds, extra) => {
+        $('scan-progress').value = fraction;
+        const elapsed = (performance.now() - started) / 1000;
+        const left = fraction > 0.02 ? Math.max(0, elapsed / fraction - elapsed) : null;
+        $('scan-text').textContent = extra?.paused
+          ? 'Paused: this tab is hidden. Come back to it to continue.'
+          : `${M.formatTime(seconds)} of ${M.formatTime(video.duration)}` + (left === null ? '' : ` · about ${M.formatTime(left)} left`);
+      },
+    });
+    scan = {pan: result.pan, duration_s: result.duration_s, scannedAt: new Date().toISOString(), dismissed: []};
+    saveScan();
+    const open = suggestionStates().filter(item => item.state === 'open').length;
+    say(`Scan done: ${suggestPulls(scan.pan).length} possible pull(s), ${open} not marked yet`);
+  } catch (problem) {
+    say(problem.name === 'AbortError' ? 'Scan cancelled' : `Scan failed: ${problem.message}`, {error: problem.name !== 'AbortError'});
+  } finally {
+    scanAbort = null;
+    $('scan').hidden = true;
+    $('suggest').disabled = false;
+    render();
+  }
+}
+
+function acceptSuggestion(time) {
+  attempt(() => {
+    const next = M.startPoint(doc, time);
+    const added = next.points.find(point => !doc.points.some(old => old.id === point.id));
+    selectedId = added.id;
+    seek(time);
+    commit(next, `Point ${M.pointNumber(next, added.id)} starts at ${M.formatTime(time)}. Check the pull, then press s to move it to the exact frame`);
+  });
+}
+
+function dismissSuggestion(time) {
+  scan = {...scan, dismissed: [...scan.dismissed, time]};
+  saveScan();
+  render();
+}
+
+function renderSuggestions() {
+  const list = $('suggestions');
+  list.replaceChildren();
+  const items = suggestionStates();
+  $('suggest').textContent = scan ? 'Scan again' : 'Suggest pulls';
+  $('suggest-help').hidden = Boolean(scan) && !scanAbort;
+  if (!scan) {
+    $('suggest-summary').textContent = '';
+    return;
+  }
+  const open = items.filter(item => item.state === 'open').length;
+  $('suggest-summary').textContent = `${items.length} found · ${open} to check`;
+  for (const item of items) {
+    const row = document.createElement('li');
+    row.className = item.state === 'open' ? '' : 'done';
+    const when = document.createElement('span');
+    when.className = 'when';
+    when.textContent = M.formatTime(item.time_s);
+    when.title = 'Go to a few seconds before';
+    when.addEventListener('click', () => seek(item.time_s - 2));
+    const why = document.createElement('span');
+    why.className = 'why';
+    const number = item.point ? M.pointNumber(doc, item.point.id) : null;
+    why.textContent = item.state === 'open' ? `camera pan ×${item.strength}`
+      : item.state === 'marked' ? `marked: point ${number}`
+      : item.state === 'inside' ? `inside point ${number} (a long throw?)`
+      : 'dismissed';
+    row.append(when, why);
+    if (item.state === 'open') {
+      const accept = document.createElement('button');
+      accept.textContent = 'Add point';
+      accept.title = 'Start a point here';
+      accept.addEventListener('click', () => acceptSuggestion(item.time_s));
+      const dismiss = document.createElement('button');
+      dismiss.textContent = '✕';
+      dismiss.title = 'Not a pull';
+      dismiss.addEventListener('click', () => dismissSuggestion(item.time_s));
+      row.append(accept, dismiss);
+    }
+    list.append(row);
+  }
+}
 
 function markPull() {
   attempt(() => {
@@ -210,6 +349,7 @@ function jumpPoint(direction) {
 
 function render() {
   renderTimeline();
+  renderSuggestions();
   renderList();
   renderClock();
   const offset = doc.clock.offset_s;
@@ -220,7 +360,7 @@ function render() {
 
 function renderTimeline() {
   const timeline = $('timeline');
-  timeline.querySelectorAll('.seg').forEach(element => element.remove());
+  timeline.querySelectorAll('.seg, .hint').forEach(element => element.remove());
   const duration = video.duration;
   if (!duration) return;
   doc.points.forEach((point, index) => {
@@ -234,6 +374,14 @@ function renderTimeline() {
     segment.append(label);
     timeline.append(segment);
   });
+  for (const item of suggestionStates()) {
+    if (item.state === 'dismissed') continue;
+    const hint = document.createElement('div');
+    hint.className = 'hint' + (item.state === 'open' ? '' : ' done');
+    hint.style.left = `${(item.time_s / duration) * 100}%`;
+    hint.title = `Suggested pull ${M.formatTime(item.time_s)}`;
+    timeline.append(hint);
+  }
 }
 
 function renderList() {
@@ -371,6 +519,8 @@ $('offset-note').addEventListener('change', () => attempt(() => commit(M.setOffs
 
 $('video-file').addEventListener('change', event => openVideo(event.target.files[0]));
 $('mark-pull').addEventListener('click', markPull);
+$('suggest').addEventListener('click', runScan);
+$('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
 $('help-toggle').addEventListener('click', () => $('help').showModal());
 

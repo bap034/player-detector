@@ -40,6 +40,23 @@
       <button id="mark-pull" disabled>Pull: start point (n)</button>
       <button id="mark-goal" disabled>Goal: end point (g)</button>
     </div>
+    <section id="suggest-box">
+      <div class="suggest-head">
+        <button id="suggest" disabled>Suggest pulls</button>
+        <span id="suggest-summary" class="muted"></span>
+      </div>
+      <div id="scan" hidden>
+        <div id="scan-preview"></div>
+        <div class="scan-side">
+          <progress id="scan-progress" max="1" value="0"></progress>
+          <div id="scan-text" class="muted"></div>
+          <button id="scan-cancel">Cancel</button>
+        </div>
+      </div>
+      <p id="suggest-help" class="muted">Plays the video fast in this tab to find where the camera swings to
+        follow a pull. Keep this tab visible while it runs. Suggestions are only hints: check each one.</p>
+      <ol id="suggestions"></ol>
+    </section>
     <details id="clock-box">
       <summary>Clock offset <span id="offset-summary" class="muted"></span></summary>
       <p class="muted">Exports add this to every time as <code>*_ref_s</code>. For a clip trimmed from a longer

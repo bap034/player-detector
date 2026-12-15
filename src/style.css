@@ -43,6 +43,24 @@ video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 6p
 aside { width: 430px; border-left: 1px solid var(--line); padding: 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .actions { display: flex; gap: 8px; }
 .actions button { flex: 1; padding: 9px; }
+#suggest-box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.suggest-head { display: flex; align-items: center; gap: 10px; }
+#suggest-help { font-size: 12px; margin: 6px 0 0; }
+#scan { display: flex; gap: 10px; margin-top: 8px; align-items: flex-start; }
+#scan-preview { width: 160px; height: 90px; background: #000; border-radius: 4px; overflow: hidden; flex: none; }
+#scan-preview video { width: 100%; height: 100%; object-fit: cover; }
+.scan-side { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+#scan-progress { width: 100%; }
+#suggestions { list-style: none; margin: 6px 0 0; padding: 0; }
+#suggestions li { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid #20262f; font-variant-numeric: tabular-nums; }
+#suggestions li .when { width: 52px; cursor: pointer; }
+#suggestions li .when:hover { color: var(--accent); text-decoration: underline; }
+#suggestions li .why { flex: 1; color: var(--muted); font-size: 12px; }
+#suggestions li.done .when, #suggestions li.done .why { opacity: .55; }
+#suggestions button { padding: 2px 7px; font-size: 12px; }
+#timeline .hint { position: absolute; top: 0; width: 0; height: 0; margin-left: -5px; border: 5px solid transparent;
+  border-top: 7px solid var(--accent); z-index: 1; }
+#timeline .hint.done { border-top-color: #556; }
 #clock-box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
 #clock-box summary { cursor: pointer; }
 #clock-box label { display: block; margin: 6px 0; }
