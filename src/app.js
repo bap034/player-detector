@@ -254,7 +254,7 @@ async function runScan() {
         $('scan-text').textContent = extra.paused
           ? 'Paused: this tab is hidden. Come back to it to continue.'
           : `${M.formatTime(seconds)} of ${M.formatTime(video.duration)} at ${extra.rate}×` +
-            (left === null ? ' · estimating time left…' : ` · about ${M.formatTime(left)} left`);
+            (left === null ? ' · estimating time left…' : ` · ~${M.formatTime(left)} left`);
         const warning = scanWarning(extra);
         $('scan-warning').hidden = !warning;
         $('scan-warning').textContent = warning;
@@ -304,7 +304,7 @@ function renderSpeedInfo() {
   $('speed-note').textContent = speedNote($('scan-speed').value, duration);
   const body = $('speed-table');
   body.replaceChildren();
-  for (const row of speedTable(duration)) {
+  for (const row of speedTable()) {
     const tr = document.createElement('tr');
     for (const text of [row.label, row.time, row.tradeoff]) {
       const cell = document.createElement('td');

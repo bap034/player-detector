@@ -1,5 +1,4 @@
 // What each scan speed does and costs, in words for the page. Pure functions, no DOM.
-import {formatTime} from './points_model.js';
 
 export const SPEEDS = ['auto', '16', '8', '4', '2', '1'];
 const GAME_SECONDS = 90 * 60;   // a typical full game, for comparison
@@ -10,12 +9,12 @@ export function scanSeconds(duration, rate) {
 }
 
 function about(seconds) {
-  if (seconds < 60) return `about ${Math.max(1, Math.round(seconds))} s`;
-  if (seconds < 3600) return `about ${Math.round(seconds / 60)} min`;
-  return `about ${formatTime(seconds).replace(/:\d\d$/, '')} h`;
+  if (seconds < 60) return `~${Math.max(1, Math.round(seconds))} s`;
+  if (seconds < 3 * 3600) return `~${Math.round(seconds / 60)} min`;
+  return `~${Math.round(seconds / 360) / 10} h`;
 }
 
-/** "about 52 s for this video" / "about 6 min for a 90-min game" */
+/** "~52 s for this video" / "~6 min for a 90-min game" */
 function timeFor(rate, duration) {
   return duration ? `${about(scanSeconds(duration, rate))} for this video` : `${about(scanSeconds(GAME_SECONDS, rate))} for a 90-min game`;
 }
@@ -34,11 +33,11 @@ function capitalize(text) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-/** Rows for the comparison panel: speed label, time for a 90-min game (and this video), and the trade-off. */
-export function speedTable(duration = null) {
-  const timeCell = rate => about(scanSeconds(GAME_SECONDS, rate)) + (duration ? ` (${about(scanSeconds(duration, rate))} here)` : '');
+/** Rows for the comparison panel: speed label, time to scan a 90-min game, and the trade-off. */
+export function speedTable() {
+  const timeCell = rate => about(scanSeconds(GAME_SECONDS, rate));
   return [
-    {label: 'Auto', time: `${timeCell(16)} to ${timeCell(1)}`,
+    {label: 'Auto', time: `${timeCell(16).replace(' min', '')} to ${Math.round(GAME_SECONDS / 60)} min`,
       tradeoff: 'Adjusts to the browser: slows down and goes back over anything it could not measure. Most complete; time is less predictable.'},
     {label: '16×', time: timeCell(16),
       tradeoff: 'Fastest and predictable. Some browsers cannot keep up, so parts may go unmeasured and pulls be missed.'},
