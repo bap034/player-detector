@@ -15,7 +15,9 @@ export class DecodeUnsupported extends Error {
 
 /**
  * decodeScan(file, {onProgress, signal}) →
- *   Promise<{pan, duration_s, frames, analyzed, wall_s, measured, skipped, coverage, engine: 'decode'}>
+ *   Promise<{pan, duration_s, frames, analyzed, wall_s, restarts, measured, skipped, coverage, engine: 'decode'}>
+ *     restarts: why the decoder had to be started again, if the browser stopped it (Safari can, in a
+ *     background tab); the scan picks up where it was each time
  *   onProgress(fraction, seconds, {speed, secondsLeft}): speed is video seconds per wall second lately
  */
 export function decodeScan(file, {onProgress = () => {}, signal} = {}) {
@@ -47,6 +49,8 @@ export function decodeScan(file, {onProgress = () => {}, signal} = {}) {
     worker.onmessage = ({data}) => {
       if (data.type === 'setup') {
         started = true;
+      } else if (data.type === 'restart') {
+        console.info(`Scan: decoder restarted at ${data.time.toFixed(1)} s (${data.reason})`);
       } else if (data.type === 'progress') {
         pace.record(data.at / 1000, data.time);
         const recent = pace.secondsLeft(data.duration);

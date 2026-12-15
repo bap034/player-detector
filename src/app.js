@@ -45,7 +45,7 @@ function commit(next, message = '') {
   undoStack.push(doc);
   if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
   redoStack = [];
-  doc = next;
+  doc = fitEnds(next);
   if (selectedId && !doc.points.some(point => point.id === selectedId)) selectedId = null;
   save();
   render();
@@ -55,7 +55,7 @@ function commit(next, message = '') {
 function undo() {
   if (!undoStack.length) return say('Nothing to undo');
   redoStack.push(doc);
-  doc = undoStack.pop();
+  doc = fitEnds(undoStack.pop());   // suggestions dismissed since then still count
   save();
   render();
   say('Undone');
@@ -64,7 +64,7 @@ function undo() {
 function redo() {
   if (!redoStack.length) return say('Nothing to redo');
   undoStack.push(doc);
-  doc = redoStack.pop();
+  doc = fitEnds(redoStack.pop());   // suggestions dismissed since then still count
   save();
   render();
   say('Redone');
@@ -194,6 +194,33 @@ function saveScan() {
   }
 }
 
+/**
+ * Suggested pulls not yet handled (not dismissed, no point starting near them, not inside a point with a
+ * marked end): where an estimated end goes. A rough guess for now: a long throw can look like a pull.
+ */
+function pullsAhead(document) {
+  if (!scan) return [];
+  return suggestPulls(scan.pan).map(suggestion => suggestion.time_s).filter(time => {
+    if (scan.dismissed.includes(time)) return false;
+    if (document.points.some(point => Math.abs(point.start_s - time) <= SUGGESTION_MATCH_SECONDS)) return false;
+    const inside = M.pointAt(document, time);
+    return !(inside && inside.end_s !== null && !inside.end_estimated && time < inside.end_s);
+  });
+}
+
+/** Estimated ends moved to the next pull (see M.fitEstimatedEnds). */
+function fitEnds(document) {
+  return M.fitEstimatedEnds(document, pullsAhead(document));
+}
+
+/** After the suggestions themselves change (a scan, a dismissal): refit, without an undo step. */
+function refitEnds() {
+  const fitted = fitEnds(doc);
+  if (fitted === doc) return;
+  doc = fitted;
+  save();
+}
+
 /** Suggestions with what has become of each: open, marked (a point starts near it), inside, dismissed. */
 function suggestionStates() {
   if (!scan) return [];
@@ -202,7 +229,9 @@ function suggestionStates() {
     const marked = doc.points.find(point => Math.abs(point.start_s - time) <= SUGGESTION_MATCH_SECONDS);
     if (marked) return {...suggestion, state: 'marked', point: marked};
     const inside = M.pointAt(doc, time);
-    if (inside && inside.end_s !== null) return {...suggestion, state: 'inside', point: inside};
+    if (inside && inside.end_s !== null && !inside.end_estimated && time < inside.end_s) {
+      return {...suggestion, state: 'inside', point: inside};
+    }
     if (scan.dismissed.includes(time)) return {...suggestion, state: 'dismissed'};
     return {...suggestion, state: 'open'};
   });
@@ -296,13 +325,16 @@ async function runScan() {
       coverage: result.coverage, engine: result.engine ?? 'playback', frames: result.frames,
       ...(result.rates && {rates: result.rates, gaps: result.gaps})};
     saveScan();
+    refitEnds();
     const open = suggestionStates().filter(item => item.state === 'open').length;
     const checked = Math.round(result.coverage * 100);
     const details = fallback
       ? `played instead of decoded, since ${fallback}: speeds ${speedsUsed(result.rates)}` +
         (result.filled_s ? `, then ${M.formatTime(result.filled_s)} gone back over at 1×` : '') +
         `; ${frameSpacing(result.rates, result.gaps)}`
-      : `${Math.round(result.duration_s / result.wall_s)}× real time`;
+      : `${Math.round(result.duration_s / result.wall_s)}× real time` + (result.restarts?.length
+        ? ` · the browser stopped the decoder ${result.restarts.length}× in the background, and the scan picked up where it was each time`
+        : '');
     if (result.coverage < MIN_COVERAGE) {
       say(`Scan could only check ${checked}% of the video (${details}), so pulls may be missing. ` +
         'Chrome gives the most reliable scan.', {error: true});
@@ -322,17 +354,22 @@ async function runScan() {
 
 function acceptSuggestion(time) {
   attempt(() => {
-    const next = M.startPoint(doc, time);
-    const added = next.points.find(point => !doc.points.some(old => old.id === point.id));
-    selectedId = added.id;
+    const next = M.startPoint(doc, time, {estimateEnd: true});
+    const id = next.points.find(point => !doc.points.some(old => old.id === point.id)).id;
+    selectedId = id;
     seek(time);
-    commit(next, `Point ${M.pointNumber(next, added.id)} starts at ${M.formatTime(time)}. Check the pull, then press s to move it to the exact frame`);
+    commit(next);
+    const added = doc.points.find(point => point.id === id);
+    const end = added.end_s === null ? '' : `, ending ~${M.formatTime(added.end_s)} (the next pull, for now)`;
+    say(`Point ${M.pointNumber(doc, id)} starts at ${M.formatTime(time)}${end}. ` +
+      'Press s at the exact pull and g at the goal to fix them');
   });
 }
 
 function dismissSuggestion(time) {
   scan = {...scan, dismissed: [...scan.dismissed, time]};
   saveScan();
+  refitEnds();
   render();
 }
 
@@ -391,10 +428,18 @@ function markPull() {
 
 function markGoal() {
   attempt(() => {
-    const next = M.endPoint(doc, video.currentTime);
-    const changed = next.points.find(point => doc.points.find(old => old.id === point.id)?.end_s !== point.end_s);
+    // The selected point if there is one (it may end anywhere up to the next point's start), else the
+    // latest point starting before the playhead.
+    const next = M.endPoint(doc, video.currentTime, {id: selectedId});
+    const changed = next.points.find(point => {
+      const old = doc.points.find(candidate => candidate.id === point.id);
+      return old && (old.end_s !== point.end_s || old.end_estimated !== point.end_estimated);
+    });
+    if (!changed) return say('That is already the end');
+    const before = doc.points.find(point => point.id === changed.id);
+    const was = before.end_s === null ? '' : ` (was ${before.end_estimated ? '~' : ''}${M.formatTime(before.end_s, {millis: true})}; z to undo)`;
     selectedId = changed.id;
-    commit(next, `Point ${M.pointNumber(next, changed.id)} ends at ${M.formatTime(changed.end_s, {millis: true})}`);
+    commit(next, `Point ${M.pointNumber(next, changed.id)} ends at ${M.formatTime(changed.end_s, {millis: true})}${was}`);
   });
 }
 
@@ -474,11 +519,12 @@ function renderList() {
   doc.points.forEach((point, index) => {
     const row = document.createElement('tr');
     row.className = (point.id === selectedId ? 'selected ' : '') + (current?.id === point.id ? 'current' : '');
+    const guess = point.end_estimated && point.end_s !== null ? '~' : '';
     const cells = [
       index + 1,
       M.formatTime(point.start_s),
-      point.end_s === null ? 'open' : M.formatTime(point.end_s),
-      point.end_s === null ? '' : M.formatTime(point.end_s - point.start_s),
+      point.end_s === null ? 'open' : guess + M.formatTime(point.end_s),
+      point.end_s === null ? '' : guess + M.formatTime(point.end_s - point.start_s),
     ];
     const cellTimes = [null, point.start_s, point.end_s, null];
     cells.forEach((text, column) => {
@@ -487,7 +533,9 @@ function renderList() {
       if (column === 2 && point.end_s === null) cell.className = 'open';
       if (cellTimes[column] !== null) {
         cell.className = 'time';
-        cell.title = `Go to ${column === 1 ? 'start' : 'end'}`;
+        cell.title = column === 2 && guess
+          ? 'Estimated: the next suggested pull. Press g at the goal to set it'
+          : `Go to ${column === 1 ? 'start' : 'end'}`;
         cell.addEventListener('click', event => {
           event.stopPropagation();
           select(point.id, {seekTo: false});

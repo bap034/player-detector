@@ -45,8 +45,62 @@ test('a goal with no point before it is refused', () => {
   assert.throws(() => M.endPoint(blank(), 5), /No point starts before/);
 });
 
-test('a goal after an already-ended point means a missed pull', () => {
-  assert.throws(() => M.endPoint(marked(), 500), /Point 2 already ended at 6:40; mark the pull first/);
+test('a goal after the end moves the end later (an overshoot corrected)', () => {
+  const document = M.endPoint(marked(), 500);
+  assert.equal(document.points[1].end_s, 500);
+  assert.equal(document.points[1].end_estimated, false);
+});
+
+test('a later goal still cannot run into the next point', () => {
+  const document = M.startPoint(marked(), 600);
+  assert.equal(M.endPoint(document, 590).points[1].end_s, 590);
+  assert.equal(M.endPoint(document, 650).points[2].end_s, 650, 'past the next pull, the goal belongs to that point');
+});
+
+test('a goal for a chosen point may go anywhere from its start to the next point\'s start', () => {
+  const document = M.startPoint(marked(), 600);   // points 1:00-2:30, 4:00-6:40, 10:00-open
+  assert.equal(M.endPoint(document, 500, {id: 'p2'}).points[1].end_s, 500);
+  assert.equal(M.endPoint(document, 300, {id: 'p2'}).points[1].end_s, 300);
+  assert.equal(M.endPoint(document, 600, {id: 'p2'}).points[1].end_s, 600, 'right up to the next pull');
+  assert.throws(() => M.endPoint(document, 601, {id: 'p2'}), /Point 3 starts at 10:00: point 2's goal must come before that/);
+  assert.throws(() => M.endPoint(document, 200, {id: 'p2'}), /Point 2 starts at 4:00: its goal must come after that/);
+  assert.equal(M.endPoint(document, 5000, {id: 'p3'}).points[2].end_s, 5000, 'the last point: anything after its start');
+});
+
+test('estimated ends sit at the next pull and give way to a real one', () => {
+  // Suggested pulls at 100, 300 (a huck), 520; points added from the suggestions at 100 and 520.
+  let document = M.startPoint(M.createDocument(), 100, {estimateEnd: true});
+  document = M.startPoint(document, 520, {estimateEnd: true});
+  document = M.fitEstimatedEnds(document, [100, 300, 520]);
+  assert.deepEqual(document.points.map(p => [p.start_s, p.end_s, p.end_estimated]), [[100, 300, true], [520, null, true]]);
+
+  // The huck is dismissed: the first point now runs to the next point.
+  document = M.fitEstimatedEnds(document, [100, 520]);
+  assert.equal(document.points[0].end_s, 520);
+
+  // The second pull is moved to the exact frame, earlier, into the first point's estimated end.
+  document = M.setPointTimes(document, 'p2', {start_s: 515.5});
+  assert.equal(document.points[0].end_s, 515.5);
+
+  // A pull marked inside an estimated end splits it.
+  document = M.startPoint(document, 400);
+  assert.deepEqual(document.points.map(p => p.end_s), [400, null, null]);
+
+  // Marking the goal makes the end real, and fitting leaves it alone.
+  document = M.endPoint(document, 250);
+  document = M.fitEstimatedEnds(document, [100, 300, 400, 515.5]);
+  assert.deepEqual(document.points[0], {id: 'p1', start_s: 100, end_s: 250, end_estimated: false, note: ''});
+});
+
+test('a pull inside a marked (not estimated) end is still refused', () => {
+  assert.throws(() => M.startPoint(marked(), 300), /Inside point 2/);
+});
+
+test('estimated ends survive export and import', () => {
+  let document = M.startPoint(M.createDocument(), 100, {estimateEnd: true});
+  document = M.fitEstimatedEnds(document, [300]);
+  const back = M.fromExport(M.toExport(document));
+  assert.deepEqual(back.points.map(p => [p.end_s, p.end_estimated]), [[300, true]]);
 });
 
 test('a goal can move an end earlier', () => {
@@ -99,7 +153,7 @@ test('export carries reference-clock times through the offset', () => {
   assert.equal(data.clock.meaning, 'ref_s = video_s + offset_s');
   assert.deepEqual(data.points[0], {
     number: 1, id: 'p1', start_s: 60, end_s: 150.25, duration_s: 90.25,
-    start_ref_s: 192.971, end_ref_s: 283.221, note: '',
+    start_ref_s: 192.971, end_ref_s: 283.221, end_estimated: false, note: '',
   });
 });
 
@@ -114,10 +168,10 @@ test('CSV quotes notes and leaves open ends empty', () => {
   let document = M.setNote(marked(), 'p1', 'stoppage, "long"');
   document = M.startPoint(document, 500);
   assert.equal(M.toCsv(document),
-    'number,start,end,start_s,end_s,duration_s,start_ref_s,end_ref_s,note\n' +
-    '1,1:00,2:30,60,150.25,90.25,60,150.25,"stoppage, ""long"""\n' +
-    '2,4:00,6:40,240,400,160,240,400,\n' +
-    '3,8:20,,500,,,500,,\n');
+    'number,start,end,start_s,end_s,duration_s,start_ref_s,end_ref_s,note,end_estimated\n' +
+    '1,1:00,2:30,60,150.25,90.25,60,150.25,"stoppage, ""long""",false\n' +
+    '2,4:00,6:40,240,400,160,240,400,,false\n' +
+    '3,8:20,,500,,,500,,,false\n');
 });
 
 test('import rebuilds the same points through the checked setters', () => {

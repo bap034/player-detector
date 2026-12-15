@@ -104,6 +104,8 @@ $('file').addEventListener('change', () => {
     if (data.type === 'setup') {
       log(`codec ${data.codec} ${data.width}×${data.height} · ${formatTime(data.duration)} · ${data.samples} frames, ` +
         `a keyframe every ${(data.duration / data.keyframes).toFixed(1)} s · decoder waits by ${data.waits}`);
+    } else if (data.type === 'restart') {
+      log(`${elapsed(now())} DECODER RESTARTED after ${formatTime(Math.max(0, data.time))} of the video: ${data.reason}`);
     } else if (data.type === 'progress') {
       record(data.at, data.time);
       $('progress').value = data.time / data.duration;
@@ -123,6 +125,7 @@ $('file').addEventListener('change', () => {
       log(`speed while visible: ${speed('visible')} · while hidden: ${speed('hidden')}`);
       log(`longest gap between progress updates: ${longestPause().toFixed(1)} s (about 0.25 s when running smoothly)`);
       log(`${data.frames} frames decoded, ${data.analyzed} analyzed · checked ${Math.round(data.coverage * 100)}%`);
+      log(`decoder restarts: ${data.restarts.length ? data.restarts.join(' | ') : 'none'}`);
       log(`${pulls.length} possible pulls: ${pulls.map(pull => formatTime(pull.time_s)).join(', ')}`);
       window.result = data;
     } else {

@@ -8,6 +8,9 @@
 //     clip's first frame, which puts exported times on the source clock.
 //   - A point starts at the pull and ends at the goal (or whenever play stops for good). A point may
 //     be open (end_s null) while marking is in progress. Points never overlap.
+//   - end_estimated: the end is a default (the next pull), not a marked goal. An estimated end gives
+//     way when a point starts or moves into it, and fitEstimatedEnds keeps it at the next pull. Marking
+//     or setting the end makes it a real one.
 
 export const FORMAT = 'player-detector/points';
 export const VERSION = 1;
@@ -49,40 +52,66 @@ export function pointAt(document, seconds) {
   return null;
 }
 
-/** Start a point at t (the pull). Refused inside a closed point. */
-export function startPoint(document, seconds) {
-  const t = checkTime(seconds);
-  if (document.points.some(point => point.start_s === t)) throw Error('A point already starts here');
-  const inside = pointAt(document, t);
-  if (inside && inside.end_s !== null) throw Error(`Inside point ${pointNumber(document, inside.id)}`);
-  // Starting inside an OPEN point leaves that point open: its end was not marked yet, and inventing
-  // one would be a guess.
-  const point = {id: `p${document.nextId}`, start_s: t, end_s: null, note: ''};
-  return {...document, nextId: document.nextId + 1, points: sorted([...document.points, point])};
+/** Estimated ends of other points that reach past t are cut back to t: a real pull there wins. */
+function yieldEstimatedEnds(points, t, exceptId = null) {
+  return points.map(point => point.id !== exceptId && point.end_estimated && point.start_s < t && point.end_s > t
+    ? {...point, end_s: t} : point);
 }
 
 /**
- * End the latest point starting before t at t (the goal). Moving an end EARLIER is allowed; a point
- * that already ended before t is refused, since a later goal with no pull in between almost always
- * means a missed pull. Use setPointTimes to move an end later on purpose.
+ * Start a point at t (the pull). Refused inside a point with a marked end; inside an estimated end,
+ * that end gives way. estimateEnd: give the new point an estimated end (see fitEstimatedEnds).
  */
-export function endPoint(document, seconds) {
+export function startPoint(document, seconds, {estimateEnd = false} = {}) {
   const t = checkTime(seconds);
-  const before = sorted(document.points).filter(point => point.start_s < t);
-  if (!before.length) throw Error('No point starts before this time');
-  const point = before[before.length - 1];
-  if (point.end_s !== null && point.end_s < t) {
-    throw Error(`Point ${pointNumber(document, point.id)} already ended at ${formatTime(point.end_s)}; mark the pull first`);
-  }
-  return setPointTimes(document, point.id, {end_s: t});
+  if (document.points.some(point => point.start_s === t)) throw Error('A point already starts here');
+  const yielded = {...document, points: yieldEstimatedEnds(document.points, t)};
+  const inside = pointAt(yielded, t);
+  if (inside && inside.end_s !== null && t < inside.end_s) throw Error(`Inside point ${pointNumber(document, inside.id)}`);
+  // Starting inside an OPEN point leaves that point open: its end was not marked yet, and inventing
+  // one would be a guess.
+  const point = {id: `p${document.nextId}`, start_s: t, end_s: null, end_estimated: estimateEnd, note: ''};
+  return {...yielded, nextId: document.nextId + 1, points: sorted([...yielded.points, point])};
 }
 
-export function setPointTimes(document, id, {start_s, end_s} = {}) {
+/**
+ * End a point at t (the goal), earlier or later than any end it had (an overshoot being corrected, or
+ * an estimated end). id: that point, which may end anywhere after its start and up to the next point's
+ * start. Without id: the latest point starting before t.
+ */
+export function endPoint(document, seconds, {id = null} = {}) {
+  const t = checkTime(seconds);
+  const points = sorted(document.points);
+  if (id === null) {
+    const before = points.filter(point => point.start_s < t);
+    if (!before.length) throw Error('No point starts before this time');
+    return setPointTimes(document, before[before.length - 1].id, {end_s: t});
+  }
+  const index = points.findIndex(point => point.id === id);
+  if (index < 0) throw Error(`No point ${id}`);
+  const point = points[index];
+  const next = points[index + 1];
+  if (t <= point.start_s) throw Error(`Point ${index + 1} starts at ${formatTime(point.start_s)}: its goal must come after that`);
+  if (next && t > next.start_s) {
+    throw Error(`Point ${index + 2} starts at ${formatTime(next.start_s)}: point ${index + 1}'s goal must come before that`);
+  }
+  return setPointTimes(document, id, {end_s: t});
+}
+
+/**
+ * Sets a point's start and/or end. Setting the end makes it a marked end unless estimated is true.
+ * Moving a start into another point's estimated end cuts that end back.
+ */
+export function setPointTimes(document, id, {start_s, end_s, estimated = false} = {}) {
   const current = document.points.find(point => point.id === id);
   if (!current) throw Error(`No point ${id}`);
   const start = start_s === undefined ? current.start_s : checkTime(start_s);
-  const end = end_s === undefined ? current.end_s : end_s === null ? null : checkTime(end_s);
+  let end = end_s === undefined ? current.end_s : end_s === null ? null : checkTime(end_s);
+  const endEstimated = end_s === undefined ? Boolean(current.end_estimated) : end_s !== null && estimated;
+  // A start moved past its own estimated end drops that end; fitEstimatedEnds finds the next one.
+  if (end_s === undefined && endEstimated && end !== null && end <= start) end = null;
   if (end !== null && end <= start) throw Error('A point must end after it starts');
+  if (start_s !== undefined) document = {...document, points: yieldEstimatedEnds(document.points, start, id)};
   for (const other of document.points) {
     if (other.id === id) continue;
     if (other.start_s === start) throw Error('A point already starts here');
@@ -95,8 +124,28 @@ export function setPointTimes(document, id, {start_s, end_s} = {}) {
   }
   return {
     ...document,
-    points: sorted(document.points.map(point => point.id === id ? {...point, start_s: start, end_s: end} : point)),
+    points: sorted(document.points.map(point => point.id === id
+      ? {...point, start_s: start, end_s: end, end_estimated: end_s === undefined ? Boolean(current.end_estimated) : endEstimated}
+      : point)),
   };
+}
+
+/**
+ * Puts every estimated end at the next pull: the next point's start or the next of `pulls` (suggested
+ * pull times), whichever comes first. With neither, the point stays open.
+ */
+export function fitEstimatedEnds(document, pulls = []) {
+  const points = sorted(document.points);
+  let changed = false;
+  const fitted = points.map((point, index) => {
+    if (!point.end_estimated) return point;
+    const next = Math.min(points[index + 1]?.start_s ?? Infinity, ...pulls.filter(t => t > point.start_s));
+    const end = Number.isFinite(next) ? round3(next) : null;
+    if (end === point.end_s) return point;
+    changed = true;
+    return {...point, end_s: end};
+  });
+  return changed ? {...document, points: fitted} : document;
 }
 
 export function setNote(document, id, note) {
@@ -193,6 +242,7 @@ export function toExport(document, exportedAt = new Date().toISOString()) {
       duration_s: point.end_s === null ? null : round3(point.end_s - point.start_s),
       start_ref_s: round3(point.start_s + offset),
       end_ref_s: point.end_s === null ? null : round3(point.end_s + offset),
+      end_estimated: Boolean(point.end_estimated && point.end_s !== null),
       note: point.note,
     })),
   };
@@ -204,10 +254,10 @@ function csvField(value) {
 }
 
 export function toCsv(document) {
-  const rows = [['number', 'start', 'end', 'start_s', 'end_s', 'duration_s', 'start_ref_s', 'end_ref_s', 'note']];
+  const rows = [['number', 'start', 'end', 'start_s', 'end_s', 'duration_s', 'start_ref_s', 'end_ref_s', 'note', 'end_estimated']];
   for (const point of toExport(document, '').points) {
     rows.push([point.number, formatTime(point.start_s), formatTime(point.end_s), point.start_s, point.end_s,
-      point.duration_s, point.start_ref_s, point.end_ref_s, point.note]);
+      point.duration_s, point.start_ref_s, point.end_ref_s, point.note, point.end_estimated]);
   }
   return rows.map(row => row.map(csvField).join(',')).join('\n') + '\n';
 }
@@ -217,9 +267,11 @@ export function fromExport(data) {
   if (!data || data.format !== FORMAT || data.version !== VERSION) throw Error('Not a player-detector points v1 file');
   let document = createDocument({video: data.video, offsetSeconds: data.clock?.offset_s ?? 0, clockNote: data.clock?.note ?? ''});
   for (const point of data.points ?? []) {
-    document = startPoint(document, point.start_s);
+    document = startPoint(document, point.start_s, {estimateEnd: Boolean(point.end_estimated)});
     const id = `p${document.nextId - 1}`;
-    if (point.end_s !== null && point.end_s !== undefined) document = setPointTimes(document, id, {end_s: point.end_s});
+    if (point.end_s !== null && point.end_s !== undefined) {
+      document = setPointTimes(document, id, {end_s: point.end_s, estimated: Boolean(point.end_estimated)});
+    }
     if (point.note) document = setNote(document, id, point.note);
   }
   return document;

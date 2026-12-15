@@ -11,7 +11,7 @@ Open the page, drop in a game video (or use *Open video…*), and mark each poin
 | --- | --- |
 | `space` | play / pause |
 | `n` | **pull**: start a point at the playhead |
-| `g` | **goal**: end the current point at the playhead |
+| `g` | **goal**: end the selected point at the playhead, earlier or later than its end so far: anywhere after its start, up to the next point's start. With no point selected, the latest point starting before the playhead |
 | `s` / `e` | move the selected point's start / end to the playhead |
 | `[` / `]` | previous / next point |
 | `Delete` | delete the selected point |
@@ -21,8 +21,8 @@ Open the page, drop in a game video (or use *Open video…*), and mark each poin
 | `-` `=` | slower / faster |
 | `z` / `⇧Z` | undo / redo |
 
-Rules: points never overlap; a pull inside a finished point is refused; a goal after a point that already
-ended is refused (it almost always means a missed pull). A point can stay open (no goal yet).
+Rules: points never overlap; a pull inside a point whose goal is marked is refused (inside an estimated
+end, the end gives way); a goal can't go past the next point's start. A point can stay open (no goal yet).
 
 Click a point's start or end time in the list to jump to it; click elsewhere on the row to jump to its start.
 
@@ -51,9 +51,13 @@ fast and keeps going if you switch tabs. Measured on a 13:46 Veo clip (1080p, H.
 Each suggestion shows on the timeline and in the list:
 
 - click its time to jump a couple of seconds before it;
-- **Add point** starts a point there (then press `s` at the exact release to fine-tune), or press `n`
+- **Add point** starts a point there (then press `s` at the exact release to fine-tune), with an
+  *estimated* end at the next pull, shown as `~6:24`: the next suggestion or the next point, whichever
+  comes first. It follows along as you add points or dismiss suggestions (dismissing a long throw moves
+  it to the real next pull), and gives way if you move the next pull earlier. Press `g` at the goal to
+  set the real end. For now the estimate is just the next pull, dead time included. Or press `n`
   yourself: any point starting within 10 s of a suggestion counts as handling it;
-- **✕** dismisses it. Suggestions inside a finished point are labelled as probably a long throw.
+- **✕** dismisses it. Suggestions inside a point whose goal is marked are labelled as probably a long throw.
 
 The scan result is saved in the browser with your marks, so reopening the video does not rescan.
 
@@ -97,12 +101,13 @@ the browser.
   "clock": {"offset_s": 132.971, "note": "trimmed from Veo.mp4", "meaning": "ref_s = video_s + offset_s"},
   "points": [
     {"number": 1, "id": "p1", "start_s": 60, "end_s": 150.25, "duration_s": 90.25,
-     "start_ref_s": 192.971, "end_ref_s": 283.221, "note": ""}
+     "start_ref_s": 192.971, "end_ref_s": 283.221, "end_estimated": false, "note": ""}
   ]
 }
 ```
 
 - `*_s` are seconds on the video file's own clock, to the millisecond. `end_s` is `null` for an open point.
+- `end_estimated` is `true` when the end is only the next pull (from a suggestion), not a marked goal.
 - `*_ref_s` add the **clock offset**. For a clip trimmed from a longer recording, set the offset to the
   source time of the clip's first frame, and the `*_ref_s` times land on the source recording's clock. This
   is how results line up with other tools that time events against the full game video (for example a
