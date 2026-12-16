@@ -131,21 +131,44 @@ export function setPointTimes(document, id, {start_s, end_s, estimated = false} 
 }
 
 /**
- * Puts every estimated end at the next pull: the next point's start or the next of `pulls` (suggested
- * pull times), whichever comes first. With neither, the point stays open.
+ * Fits every estimated end before the next pull: the next point's start or the next of `pulls`
+ * (suggested pull times), whichever comes first. guess(start_s, nextPull_s) may place it earlier (the
+ * end of play, from camera motion); without one, the end is the next pull. With no next pull, the point
+ * stays open.
  */
-export function fitEstimatedEnds(document, pulls = []) {
+export function fitEstimatedEnds(document, pulls = [], guess = (start, next) => next) {
   const points = sorted(document.points);
   let changed = false;
   const fitted = points.map((point, index) => {
     if (!point.end_estimated) return point;
     const next = Math.min(points[index + 1]?.start_s ?? Infinity, ...pulls.filter(t => t > point.start_s));
-    const end = Number.isFinite(next) ? round3(next) : null;
+    const end = Number.isFinite(next)
+      ? round3(Math.min(next, Math.max(point.start_s + 1, guess(point.start_s, next))))
+      : null;
     if (end === point.end_s) return point;
     changed = true;
     return {...point, end_s: end};
   });
   return changed ? {...document, points: fitted} : document;
+}
+
+/**
+ * What review mode plays: each point as [start, end) in time order. An open point runs to the next
+ * point's start, or to the end of the video (duration_s).
+ */
+export function reviewSpans(document, duration_s) {
+  const points = sorted(document.points);
+  return points.map((point, index) => ({
+    id: point.id,
+    start_s: point.start_s,
+    end_s: point.end_s ?? points[index + 1]?.start_s ?? duration_s,
+  })).filter(span => span.end_s > span.start_s);
+}
+
+/** In review mode at t: null to keep playing, the next span's start to jump to, or 'end' after the last. */
+export function reviewJump(spans, t) {
+  if (spans.some(span => t >= span.start_s && t < span.end_s)) return null;
+  return spans.find(span => span.start_s > t)?.start_s ?? 'end';
 }
 
 export function setNote(document, id, note) {

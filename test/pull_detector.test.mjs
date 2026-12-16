@@ -106,3 +106,27 @@ test('sparse frames still measure a fast pan in full', () => {
   const pan = accumulator.series(6);
   for (const second of [1, 2, 3, 4, 5]) assert.equal(pan[second], 30, `second ${second}`);
 });
+
+const decoded = JSON.parse(readFileSync(new URL('./fixtures/veo_pan_decode.json', import.meta.url)));
+
+test('estimated ends cover every hand-marked goal, well before the next pull', () => {
+  for (const series of [decoded.pan, fixture.pan]) {
+    decoded.marked_points_s.forEach(([pull, goal], index) => {
+      const next = decoded.next_pulls_s[index];
+      const end = P.estimateEnd(series, pull, next);
+      assert.ok(end >= goal, `point at ${pull}: estimate ${end} cuts off the goal at ${goal}`);
+      assert.ok(end - goal <= 40, `point at ${pull}: estimate ${end} runs ${Math.round(end - goal)} s past the goal`);
+      assert.ok(end <= next);
+    });
+  }
+});
+
+test('an estimated end ignores the camera setting up for the next pull, and falls back to the pull', () => {
+  const pan = Array(200).fill(0);
+  pan[20] = 9;          // play just after the pull at 10
+  pan[100] = 4;         // a lone twitch, not play
+  pan[195] = 12;        // the camera starting to follow the next pull at 199
+  assert.equal(P.estimateEnd(pan, 10, 199), 21 + 35);
+  assert.equal(P.estimateEnd(Array(200).fill(0), 10, 199), 199, 'no motion at all: the next pull');
+  assert.equal(P.estimateEnd(pan, 10, 40), 40, 'never past the next pull');
+});

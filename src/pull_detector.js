@@ -155,6 +155,32 @@ export function findBursts(pan, {startThreshold, continueThreshold} = DEFAULTS) 
 }
 
 /**
+ * Where a point probably ended, from camera motion: a little after the camera last moved before the
+ * next pull. Measured on the Veo game's 5 hand-marked points (decode and 16x playback scans), the goal
+ * came 2-29 s after the last motion (the camera often holds still through the end of play, and stretches of a
+ * minute mid-point, so "the camera went still" alone is not the end: the LAST motion is). Motion in
+ * the few seconds before the next pull is the camera setting up for it, so it is left out.
+ * Returns a time in [start_s, next_s]; next_s when nothing moved.
+ */
+export const END_DEFAULTS = Object.freeze({
+  motionThreshold: 4,    // px/s of pan for two seconds running counts as following play...
+  strongMotion: 6,       // ...or this much for one (a lone weaker second is a twitch, not play)
+  quietBeforePull: 10,   // s: motion this close to the next pull is the camera setting up for it
+  margin: 35,            // s after the last motion: covers the slowest goal measured (29 s) with room
+});
+
+export function estimateEnd(pan, start_s, next_s, options = {}) {
+  const {motionThreshold, strongMotion, quietBeforePull, margin} = {...END_DEFAULTS, ...options};
+  const last = Math.min(pan.length, Math.floor(next_s - quietBeforePull));
+  const moving = second => pan[second] >= strongMotion || (pan[second] >= motionThreshold &&
+    ((pan[second - 1] ?? 0) >= motionThreshold || (pan[second + 1] ?? 0) >= motionThreshold));
+  for (let second = last - 1; second >= Math.floor(start_s); second--) {
+    if (moving(second)) return Math.min(next_s, Math.max(start_s, second + 1 + margin));
+  }
+  return next_s;
+}
+
+/**
  * Pull suggestions, in time order: {time_s, strength, burst}. strength is the burst's total pan
  * relative to minTotal (1 = just qualifies), for sorting and display.
  */

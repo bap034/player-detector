@@ -96,6 +96,20 @@ test('a pull inside a marked (not estimated) end is still refused', () => {
   assert.throws(() => M.startPoint(marked(), 300), /Inside point 2/);
 });
 
+test('review mode plays only the points, skipping the gaps between them', () => {
+  let document = M.startPoint(marked(), 500);   // 1:00-2:30, 4:00-6:40, 8:20-open
+  document = M.startPoint(document, 700);       // ...so point 3 runs to 11:40; point 4 to the video's end
+  const spans = M.reviewSpans(document, 900);
+  assert.deepEqual(spans.map(span => [span.start_s, span.end_s]), [[60, 150.25], [240, 400], [500, 700], [700, 900]]);
+  assert.equal(M.reviewJump(spans, 10), 60, 'before the first point: jump to it');
+  assert.equal(M.reviewJump(spans, 100), null, 'inside a point: keep playing');
+  assert.equal(M.reviewJump(spans, 150.25), 240, 'at a point\'s end: on to the next');
+  assert.equal(M.reviewJump(spans, 699.9), null);
+  assert.equal(M.reviewJump(spans, 700), null, 'back-to-back points play straight through');
+  assert.equal(M.reviewJump(M.reviewSpans(marked(), 900), 450), 'end', 'after the last point');
+  assert.equal(M.reviewJump([], 0), 'end');
+});
+
 test('estimated ends survive export and import', () => {
   let document = M.startPoint(M.createDocument(), 100, {estimateEnd: true});
   document = M.fitEstimatedEnds(document, [300]);

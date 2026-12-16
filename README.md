@@ -10,6 +10,7 @@ Open the page, drop in a game video (or use *Open video…*), and mark each poin
 | Key | Action |
 | --- | --- |
 | `space` | play / pause |
+| `w` | **points only**: play just the marked points, skipping the time between them (stops after the last) |
 | `n` | **pull**: start a point at the playhead |
 | `g` | **goal**: end the selected point at the playhead, earlier or later than its end so far: anywhere after its start, up to the next point's start. With no point selected, the latest point starting before the playhead |
 | `s` / `e` | move the selected point's start / end to the playhead |
@@ -52,10 +53,12 @@ Each suggestion shows on the timeline and in the list:
 
 - click its time to jump a couple of seconds before it;
 - **Add point** starts a point there (then press `s` at the exact release to fine-tune), with an
-  *estimated* end at the next pull, shown as `~6:24`: the next suggestion or the next point, whichever
-  comes first. It follows along as you add points or dismiss suggestions (dismissing a long throw moves
-  it to the real next pull), and gives way if you move the next pull earlier. Press `g` at the goal to
-  set the real end. For now the estimate is just the next pull, dead time included. Or press `n`
+  *estimated* end, shown as `~6:24`: 35 s after the camera last followed play before the next pull
+  (the next suggestion or the next point, whichever comes first), and never past that pull. On the
+  test game's 5 hand-marked points this landed 7-34 s after the real goal, never before it (ending at
+  the next pull overshot by 62-87 s). It follows along as you add points or dismiss suggestions
+  (dismissing a long throw can move it a lot), and gives way if you move the next pull earlier. Press
+  `g` at the goal to set the real end. Or press `n`
   yourself: any point starting within 10 s of a suggestion counts as handling it;
 - **✕** dismisses it. Suggestions inside a point whose goal is marked are labelled as probably a long throw.
 
@@ -117,7 +120,7 @@ the browser.
 ## Code
 
 - `src/points_model.js`: the document model. Pure functions, no DOM, so other tools and node can import it.
-- `src/pull_detector.js`: camera-pan measurement and pull suggestions. Pure functions, no DOM.
+- `src/pull_detector.js`: camera-pan measurement, pull suggestions and estimated ends. Pure functions, no DOM.
 - `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
   (`src/mp4_demux.js`, pure), decodes every frame with WebCodecs in a worker and analyzes one every 0.1 s.
 - `src/scanner.js` + `src/rate_control.js`: the playback fallback. Plays the video fast and feeds frames to the

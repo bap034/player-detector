@@ -37,6 +37,8 @@ video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 6p
 
 #transport { display: flex; gap: 16px; font-variant-numeric: tabular-nums; }
 #clock { font-weight: 600; }
+#review { margin-left: auto; padding: 3px 10px; }
+#review[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #fff; }
 #status { min-height: 1.4em; color: var(--muted); }
 #status.error { color: var(--error); }
 

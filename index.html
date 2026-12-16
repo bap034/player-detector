@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612152143">
+<link rel="stylesheet" href="src/style.css?v=202612160200">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612152143",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612152143",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612152143",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612152143",
-    "./src/points_model.js": "./src/points_model.js?v=202612152143",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612152143",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612152143",
-    "./src/scanner.js": "./src/scanner.js?v=202612152143"
+    "./src/app.js": "./src/app.js?v=202612160200",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612160200",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612160200",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612160200",
+    "./src/points_model.js": "./src/points_model.js?v=202612160200",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612160200",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612160200",
+    "./src/scanner.js": "./src/scanner.js?v=202612160200"
   }
 }</script>
 <!-- release:end -->
@@ -45,6 +45,7 @@
       <span id="ref-clock" class="muted"></span>
       <span id="rate">1×</span>
       <span id="here" class="muted"></span>
+      <button id="review" aria-pressed="false" disabled title="Play only the marked points, skipping the time between them (w)">Points only (w)</button>
     </div>
     <div id="status" role="status"></div>
   </section>
@@ -92,6 +93,7 @@
   <h2>Keys</h2>
   <table>
     <tr><td><kbd>space</kbd></td><td>play / pause</td></tr>
+    <tr><td><kbd>w</kbd></td><td>points only: play just the marked points, skipping the time between them</td></tr>
     <tr><td><kbd>n</kbd></td><td>pull: start a point at the playhead</td></tr>
     <tr><td><kbd>g</kbd></td><td>goal: end the selected point at the playhead (anywhere after its start, up to the next point's start); with none selected, the point the playhead is in</td></tr>
     <tr><td><kbd>s</kbd> / <kbd>e</kbd></td><td>move the selected point's start / end to the playhead</td></tr>

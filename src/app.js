@@ -1,7 +1,7 @@
 // The page: wires the video, keys, timeline and list to the pure points model. All state changes go
 // through commit(), which keeps undo history, autosaves and redraws.
 import * as M from './points_model.js';
-import {suggestPulls} from './pull_detector.js';
+import {suggestPulls, estimateEnd} from './pull_detector.js';
 import {scanVideo} from './scanner.js';
 import {decodeScan} from './decode_scanner.js';
 
@@ -20,8 +20,9 @@ let objectUrl = null;
 let videoFile = null;   // the open video's File: the decode scan reads it in place
 let scan = null;            // {pan, duration_s, dismissed: [time_s]} for the open video, or null
 let scanAbort = null;
-const SUGGESTION_MATCH_SECONDS = 10;
-const MIN_COVERAGE = 0.8;              // below this share of measured seconds, warn that pulls may be missing   // a point starting this close to a suggestion has handled it
+const SUGGESTION_MATCH_SECONDS = 10;  // a point starting this close to a suggestion has handled it
+const MIN_COVERAGE = 0.8;              // below this share of measured seconds, warn that pulls may be missing
+let reviewing = false;                 // points only: playback skips the time between points
 let pendingImport = null;   // points imported before their video was opened
 
 // ---- status ----
@@ -120,7 +121,7 @@ function openVideo(file) {
         (restored?.points.length ? ` (replacing ${restored.points.length} saved here; z to undo)` : '');
     }
     scan = loadScan();
-    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv', 'suggest']) $(id).disabled = false;
+    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv', 'suggest', 'review']) $(id).disabled = false;
     render();
     say(message);
   };
@@ -210,7 +211,7 @@ function pullsAhead(document) {
 
 /** Estimated ends moved to the next pull (see M.fitEstimatedEnds). */
 function fitEnds(document) {
-  return M.fitEstimatedEnds(document, pullsAhead(document));
+  return M.fitEstimatedEnds(document, pullsAhead(document), scan ? (start, next) => estimateEnd(scan.pan, start, next) : undefined);
 }
 
 /** After the suggestions themselves change (a scan, a dismissal): refit, without an undo step. */
@@ -360,7 +361,7 @@ function acceptSuggestion(time) {
     seek(time);
     commit(next);
     const added = doc.points.find(point => point.id === id);
-    const end = added.end_s === null ? '' : `, ending ~${M.formatTime(added.end_s)} (the next pull, for now)`;
+    const end = added.end_s === null ? '' : `, ending ~${M.formatTime(added.end_s)} (a guess from the camera)`;
     say(`Point ${M.pointNumber(doc, id)} starts at ${M.formatTime(time)}${end}. ` +
       'Press s at the exact pull and g at the goal to fix them');
   });
@@ -534,7 +535,7 @@ function renderList() {
       if (cellTimes[column] !== null) {
         cell.className = 'time';
         cell.title = column === 2 && guess
-          ? 'Estimated: the next suggested pull. Press g at the goal to set it'
+          ? 'Estimated: about half a minute after the camera last followed play. Press g at the goal to set it'
           : `Go to ${column === 1 ? 'start' : 'end'}`;
         cell.addEventListener('click', event => {
           event.stopPropagation();
@@ -581,6 +582,53 @@ function renderClock() {
     renderList();
   }
 }
+
+// ---- points only (review) ----
+
+function setReviewing(on) {
+  reviewing = on;
+  $('review').setAttribute('aria-pressed', String(on));
+  if (!on) return say('Playing everything');
+  const spans = M.reviewSpans(doc, video.duration);
+  if (!spans.length) {
+    reviewing = false;
+    $('review').setAttribute('aria-pressed', 'false');
+    return say('No points to play yet');
+  }
+  const total = spans.reduce((sum, span) => sum + span.end_s - span.start_s, 0);
+  say(`Points only: ${spans.length} point(s), ${M.formatTime(total)} of ${M.formatTime(video.duration)}. Press w to play everything`);
+  const jump = M.reviewJump(spans, video.currentTime);
+  seek(jump === null ? video.currentTime : jump === 'end' ? spans[0].start_s : jump);
+  video.play();
+}
+
+/** While playing in points-only mode: skip the time between points, and stop after the last one. */
+function reviewTick() {
+  if (!reviewing || video.paused || video.seeking) return;
+  const spans = M.reviewSpans(doc, video.duration);
+  const jump = M.reviewJump(spans, video.currentTime);
+  if (jump === null) return;
+  if (jump === 'end') {
+    video.pause();
+    // Checks can come late (a background tab runs them rarely): stop exactly at the last end.
+    const last = spans.at(-1);
+    if (last && video.currentTime > last.end_s && video.currentTime - last.end_s < 5) video.currentTime = last.end_s;
+    return say('End of the last point. Press w to play everything');
+  }
+  video.currentTime = jump;
+}
+
+// Checked every frame where the browser can say when one is shown, else on timeupdate (~4×/s).
+if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+  const onFrame = () => {
+    reviewTick();
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+} else {
+  video.addEventListener('timeupdate', reviewTick);
+}
+video.addEventListener('play', reviewTick);
 
 // ---- export / import ----
 
@@ -653,6 +701,7 @@ $('suggest').addEventListener('click', runScan);
 $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
 $('help-toggle').addEventListener('click', () => $('help').showModal());
+$('review').addEventListener('click', () => setReviewing(!reviewing));
 
 $('timeline').addEventListener('click', event => {
   const box = $('timeline').getBoundingClientRect();
@@ -686,6 +735,7 @@ document.addEventListener('keydown', event => {
   const keys = {
     ' ': () => (video.paused ? video.play() : video.pause()),
     n: markPull,
+    w: () => setReviewing(!reviewing),
     g: markGoal,
     s: () => moveSelected('start_s'),
     e: () => moveSelected('end_s'),
