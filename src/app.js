@@ -121,6 +121,7 @@ function openVideo(file) {
         (restored?.points.length ? ` (replacing ${restored.points.length} saved here; z to undo)` : '');
     }
     scan = loadScan();
+    refitEnds();   // saved estimates may predate a change in how ends are estimated
     for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv', 'suggest', 'review']) $(id).disabled = false;
     render();
     say(message);
@@ -211,7 +212,10 @@ function pullsAhead(document) {
 
 /** Estimated ends moved to the next pull (see M.fitEstimatedEnds). */
 function fitEnds(document) {
-  return M.fitEstimatedEnds(document, pullsAhead(document), scan ? (start, next) => estimateEnd(scan.pan, start, next) : undefined);
+  if (!scan) return M.fitEstimatedEnds(document, pullsAhead(document));
+  // After the last pull, the video's end stands in for the next one.
+  return M.fitEstimatedEnds(document, pullsAhead(document),
+    (start, next) => estimateEnd(scan.pan, start, next, {through: scan.dismissed}), video.duration || scan.duration_s || null);
 }
 
 /** After the suggestions themselves change (a scan, a dismissal): refit, without an undo step. */
@@ -353,25 +357,49 @@ async function runScan() {
   }
 }
 
+/**
+ * Adds a point at a suggestion and goes on to the next one still open, as dismissing does: trusting the
+ * suggestions, a game's points load in a few clicks. Nothing stays selected: the playhead has moved on,
+ * so s or g must not reach back to the point just added.
+ */
 function acceptSuggestion(time) {
   attempt(() => {
     const next = M.startPoint(doc, time, {estimateEnd: true});
     const id = next.points.find(point => !doc.points.some(old => old.id === point.id)).id;
-    selectedId = id;
-    seek(time);
+    selectedId = null;
     commit(next);
     const added = doc.points.find(point => point.id === id);
-    const end = added.end_s === null ? '' : `, ending ~${M.formatTime(added.end_s)} (a guess from the camera)`;
-    say(`Point ${M.pointNumber(doc, id)} starts at ${M.formatTime(time)}${end}. ` +
-      'Press s at the exact pull and g at the goal to fix them');
+    const end = added.end_s === null ? '' : `, ending ~${M.formatTime(added.end_s)}`;
+    say(`Point ${M.pointNumber(doc, id)} added at ${M.formatTime(time)}${end}. ${goToNextSuggestion(time)}`);
   });
 }
 
+/** Seeks 2 s before the next open suggestion after `time` (or the first still open); says where. */
+function goToNextSuggestion(time) {
+  const open = suggestionStates().filter(item => item.state === 'open');
+  const next = open.find(item => item.time_s > time) ?? open[0];
+  if (!next) return 'No suggestions left to check';
+  seek(next.time_s - 2);
+  return `Next suggestion: ${M.formatTime(next.time_s)}`;
+}
+
+/** Dismisses a suggestion and goes on to the next one still open (2 s before it, as clicking its time does). */
 function dismissSuggestion(time) {
   scan = {...scan, dismissed: [...scan.dismissed, time]};
   saveScan();
   refitEnds();
   render();
+  say(`Dismissed ${M.formatTime(time)}. ${goToNextSuggestion(time)}`);
+}
+
+/** Undoes a dismissal (a false one): the suggestion is open again, and the video goes to it. */
+function restoreSuggestion(time) {
+  scan = {...scan, dismissed: scan.dismissed.filter(dismissed => dismissed !== time)};
+  saveScan();
+  refitEnds();
+  seek(time - 2);
+  render();
+  say(`Restored ${M.formatTime(time)}: Add point or ✕`);
 }
 
 function renderSuggestions() {
@@ -413,6 +441,14 @@ function renderSuggestions() {
       dismiss.title = 'Not a pull';
       dismiss.addEventListener('click', () => dismissSuggestion(item.time_s));
       row.append(accept, dismiss);
+    }
+    if (item.state === 'dismissed') {
+      const restore = document.createElement('button');
+      restore.textContent = '↺';
+      restore.title = 'Restore: dismissed by mistake';
+      restore.setAttribute('aria-label', `Restore the suggestion at ${M.formatTime(item.time_s)}`);
+      restore.addEventListener('click', () => restoreSuggestion(item.time_s));
+      row.append(restore);
     }
     list.append(row);
   }

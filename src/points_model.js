@@ -133,15 +133,16 @@ export function setPointTimes(document, id, {start_s, end_s, estimated = false} 
 /**
  * Fits every estimated end before the next pull: the next point's start or the next of `pulls`
  * (suggested pull times), whichever comes first. guess(start_s, nextPull_s) may place it earlier (the
- * end of play, from camera motion); without one, the end is the next pull. With no next pull, the point
- * stays open.
+ * end of play, from camera motion); without one, the end is the next pull. With no next pull, lastSeconds
+ * (the video's end) stands in for it, and without that the point stays open.
  */
-export function fitEstimatedEnds(document, pulls = [], guess = (start, next) => next) {
+export function fitEstimatedEnds(document, pulls = [], guess = (start, next) => next, lastSeconds = null) {
   const points = sorted(document.points);
   let changed = false;
   const fitted = points.map((point, index) => {
     if (!point.end_estimated) return point;
-    const next = Math.min(points[index + 1]?.start_s ?? Infinity, ...pulls.filter(t => t > point.start_s));
+    let next = Math.min(points[index + 1]?.start_s ?? Infinity, ...pulls.filter(t => t > point.start_s));
+    if (!Number.isFinite(next) && lastSeconds > point.start_s) next = lastSeconds;
     const end = Number.isFinite(next)
       ? round3(Math.min(next, Math.max(point.start_s + 1, guess(point.start_s, next))))
       : null;

@@ -92,6 +92,12 @@ test('estimated ends sit at the next pull and give way to a real one', () => {
   assert.deepEqual(document.points[0], {id: 'p1', start_s: 100, end_s: 250, end_estimated: false, note: ''});
 });
 
+test('after the last pull, the video\'s end stands in for the next one', () => {
+  const document = M.startPoint(M.createDocument(), 100, {estimateEnd: true});
+  assert.equal(M.fitEstimatedEnds(document, []).points[0].end_s, null, 'no video end given: open');
+  assert.equal(M.fitEstimatedEnds(document, [], (start, next) => next - 50, 400).points[0].end_s, 350);
+});
+
 test('a pull inside a marked (not estimated) end is still refused', () => {
   assert.throws(() => M.startPoint(marked(), 300), /Inside point 2/);
 });

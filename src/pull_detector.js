@@ -170,7 +170,15 @@ export const END_DEFAULTS = Object.freeze({
 });
 
 export function estimateEnd(pan, start_s, next_s, options = {}) {
-  const {motionThreshold, strongMotion, quietBeforePull, margin} = {...END_DEFAULTS, ...options};
+  // Dismissed suggestions (`through`) are pan bursts a person said are not pulls: a long throw, or a
+  // pull they don't want. Play runs through one only if the camera was still following play shortly
+  // before it; after a long still stretch it is dead time between points, so the point ended there.
+  const {through = [], ...rest} = options;
+  for (const burst of through.filter(t => t > start_s && t < next_s).sort((a, b) => a - b)) {
+    const end = estimateEnd(pan, start_s, burst, rest);
+    if (end < burst) return end;
+  }
+  const {motionThreshold, strongMotion, quietBeforePull, margin} = {...END_DEFAULTS, ...rest};
   const last = Math.min(pan.length, Math.floor(next_s - quietBeforePull));
   const moving = second => pan[second] >= strongMotion || (pan[second] >= motionThreshold &&
     ((pan[second - 1] ?? 0) >= motionThreshold || (pan[second + 1] ?? 0) >= motionThreshold));

@@ -52,15 +52,19 @@ fast and keeps going if you switch tabs. Measured on a 13:46 Veo clip (1080p, H.
 Each suggestion shows on the timeline and in the list:
 
 - click its time to jump a couple of seconds before it;
-- **Add point** starts a point there (then press `s` at the exact release to fine-tune), with an
+- **Add point** starts a point there and goes on to the next open suggestion, so trusting the
+  suggestions loads a game's points in a few clicks (fine-tune one later: `[` / `]` to it, then `s`),
+  with an
   *estimated* end, shown as `~6:24`: 35 s after the camera last followed play before the next pull
   (the next suggestion or the next point, whichever comes first), and never past that pull. On the
   test game's 5 hand-marked points this landed 7-34 s after the real goal, never before it (ending at
   the next pull overshot by 62-87 s). It follows along as you add points or dismiss suggestions
-  (dismissing a long throw can move it a lot), and gives way if you move the next pull earlier. Press
+  and gives way if you move the next pull earlier. A dismissed suggestion ends the point before it
+  when the camera sat still for a while first (dead time: a real pull you don't want), but play runs
+  through it when the camera was following play just before (a long throw). Press
   `g` at the goal to set the real end. Or press `n`
   yourself: any point starting within 10 s of a suggestion counts as handling it;
-- **✕** dismisses it. Suggestions inside a point whose goal is marked are labelled as probably a long throw.
+- **✕** dismisses it and goes on to the next open suggestion; **↺** on a dismissed one restores it. Suggestions inside a point whose goal is marked are labelled as probably a long throw.
 
 The scan result is saved in the browser with your marks, so reopening the video does not rescan.
 

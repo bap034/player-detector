@@ -130,3 +130,13 @@ test('an estimated end ignores the camera setting up for the next pull, and fall
   assert.equal(P.estimateEnd(Array(200).fill(0), 10, 199), 199, 'no motion at all: the next pull');
   assert.equal(P.estimateEnd(pan, 10, 40), 40, 'never past the next pull');
 });
+
+test('a dismissed real pull ends the point before it; a dismissed long throw does not', () => {
+  // Pull at 0:02; 2:35 (a real pull) dismissed; 4:43 is the next open suggestion.
+  const first = P.estimateEnd(decoded.pan, 1.99, 283, {through: [155]});
+  assert.ok(first >= 88.99 && first < 155, `point 1 ran to ${first}, over the dismissed pull at 155`);
+  // Pull at 2:31; the 4:43 huck dismissed; 6:24 is next: play runs through the huck to the goal at 4:57.
+  const second = P.estimateEnd(decoded.pan, 150.99, 384, {through: [283]});
+  assert.equal(second, P.estimateEnd(decoded.pan, 150.99, 384));
+  assert.ok(second >= 296.99);
+});
