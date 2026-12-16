@@ -116,6 +116,16 @@ test('review mode plays only the points, skipping the gaps between them', () => 
   assert.equal(M.reviewJump([], 0), 'end');
 });
 
+test('the suggestion or point you are at runs until the next one is reached', () => {
+  const times = [3, 155, 283];
+  assert.equal(M.latestReached(times, 0), -1);
+  assert.equal(M.latestReached(times, 3), 0);
+  assert.equal(M.latestReached(times, 100), 0, 'no gap between them');
+  assert.equal(M.latestReached(times, 153), 0);
+  assert.equal(M.latestReached(times, 153, 3), 1, 'reached a little early: going to 2 s before lands on it');
+  assert.equal(M.latestReached(times, 9999), 2, 'the last one runs to the end');
+});
+
 test('estimated ends survive export and import', () => {
   let document = M.startPoint(M.createDocument(), 100, {estimateEnd: true});
   document = M.fitEstimatedEnds(document, [300]);

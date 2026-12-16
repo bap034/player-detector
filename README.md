@@ -51,7 +51,9 @@ fast and keeps going if you switch tabs. Measured on a 13:46 Veo clip (1080p, H.
 
 Each suggestion shows on the timeline and in the list:
 
-- click its time to jump a couple of seconds before it;
+- click its time to jump a couple of seconds before it. The row you're at is highlighted, from its
+  time until the next suggestion's (likewise the points list highlights the point you're at, from its
+  start until the next point's);
 - **Add point** starts a point there and goes on to the next open suggestion, so trusting the
   suggestions loads a game's points in a few clicks (fine-tune one later: `[` / `]` to it, then `s`),
   with an

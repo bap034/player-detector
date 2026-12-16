@@ -172,6 +172,19 @@ export function reviewJump(spans, t) {
   return spans.find(span => span.start_s > t)?.start_s ?? 'end';
 }
 
+/**
+ * Index of the latest of `times` (ascending) already reached at t, counting each as reached `lead`
+ * seconds early; -1 before the first. Each one runs until the next is reached, with no gaps: which
+ * suggestion or point you are at.
+ */
+export function latestReached(times, t, lead = 0) {
+  let found = -1;
+  times.forEach((time, index) => {
+    if (time - lead <= t) found = index;
+  });
+  return found;
+}
+
 export function setNote(document, id, note) {
   if (!document.points.some(point => point.id === id)) throw Error(`No point ${id}`);
   return {...document, points: document.points.map(point => point.id === id ? {...point, note: String(note)} : point)};

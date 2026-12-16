@@ -402,6 +402,22 @@ function restoreSuggestion(time) {
   say(`Restored ${M.formatTime(time)}: Add point or ✕`);
 }
 
+// Seconds early that a suggestion or point counts as reached: going to one (2 s before it) lands on it.
+const REACHED_EARLY = 3;
+
+/** Marks the suggestion the playhead is at: from its time until the next suggestion's. */
+function highlightSuggestion() {
+  const rows = [...$('suggestions').children];
+  const at = M.latestReached(rows.map(row => Number(row.dataset.time)), video.currentTime || 0, REACHED_EARLY);
+  rows.forEach((row, index) => row.classList.toggle('here', index === at));
+}
+
+/** The point the playhead is at, for the list: from its start until the next point's start. */
+function pointHere() {
+  const points = doc.points.slice().sort((a, b) => a.start_s - b.start_s);
+  return points[M.latestReached(points.map(point => point.start_s), video.currentTime || 0, REACHED_EARLY)];
+}
+
 function renderSuggestions() {
   const list = $('suggestions');
   list.replaceChildren();
@@ -418,6 +434,7 @@ function renderSuggestions() {
   for (const item of items) {
     const row = document.createElement('li');
     row.className = item.state === 'open' ? '' : 'done';
+    row.dataset.time = item.time_s;
     const when = document.createElement('span');
     when.className = 'when';
     when.textContent = M.formatTime(item.time_s);
@@ -452,6 +469,7 @@ function renderSuggestions() {
     }
     list.append(row);
   }
+  highlightSuggestion();
 }
 
 function markPull() {
@@ -552,7 +570,7 @@ function renderList() {
   const body = $('points').querySelector('tbody');
   body.replaceChildren();
   $('empty').hidden = doc.points.length > 0;
-  const current = M.pointAt(doc, video.currentTime || 0);
+  const current = pointHere();
   doc.points.forEach((point, index) => {
     const row = document.createElement('tr');
     row.className = (point.id === selectedId ? 'selected ' : '') + (current?.id === point.id ? 'current' : '');
@@ -613,8 +631,10 @@ function renderClock() {
   if (video.duration) $('playhead').style.left = `${(now / video.duration) * 100}%`;
   const current = M.pointAt(doc, now);
   $('here').textContent = current ? `in point ${M.pointNumber(doc, current.id)}` : 'between points';
-  if (current?.id !== lastCurrentId) {
-    lastCurrentId = current?.id;
+  highlightSuggestion();
+  const listed = pointHere();
+  if (listed?.id !== lastCurrentId) {
+    lastCurrentId = listed?.id;
     renderList();
   }
 }
