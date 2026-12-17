@@ -893,7 +893,7 @@ function fieldState(open) {
   if (solved.error) return {warn: true, state: `${count} corners${where}: ${solved.error}`};
   const fits = solved.fit.worst <= 2.5;
   return {done: fits, warn: !fits, state: `${count} corners${where}, ` +
-    (fits ? `fitting within ${solved.fit.worst.toFixed(1)} yd.` : `but one is ${solved.fit.worst.toFixed(1)} yd off: check them.`)};
+    (fits ? `fitting within ${solved.fit.worst.toFixed(1)} yd.` : (Number.isFinite(solved.fit.worst) && solved.fit.worst < 100 ? `but one is ${solved.fit.worst.toFixed(1)} yd off: check them.` : 'but one is far off: check them.'))};
 }
 
 function openField() {

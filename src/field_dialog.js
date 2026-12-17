@@ -6,6 +6,7 @@ import * as F from './field_calibration.js';
 const $ = id => document.getElementById(id);
 const NAMES = F.LANDMARKS.map(landmark => landmark.name);
 const LABELS = Object.fromEntries(F.LANDMARKS.map(landmark => [landmark.name, landmark.label]));
+const SHORT = Object.fromEntries(F.LANDMARKS.map(landmark => [landmark.name, landmark.short]));
 const GOOD_YARDS = 1;     // a corner whose ray lands within this of its spot is green
 const CHECK_YARDS = 2.5;  // beyond this it is red: likely the wrong corner, or a slip
 const MAX_SCALE = 12;     // screen pixels per panorama pixel, zoomed all the way in
@@ -126,6 +127,7 @@ function draw() {
     const at = s.corners[name];
     if (at) marker(ctx, toScreen(at.u, at.v), name);
   }
+  drawLoupe();
 }
 
 function tag(ctx, at, text) {
@@ -185,31 +187,50 @@ function marker(ctx, at, name) {
   ctx.fillText(String(NAMES.indexOf(name) + 1), at.x + 16, at.y - 10);
 }
 
-function drawLoupe(x, y) {
+/**
+ * The magnifier, in the side panel so it never covers the picture: the area under the cursor, or with the
+ * cursor off the picture, around the selected corner (if it is placed).
+ */
+/** How far a corner is from where the fit puts it; a corner the camera can't see at all is just "far off". */
+const yardsOff = miss => Number.isFinite(miss) && miss < 100 ? `${miss.toFixed(1)} yd off` : 'far off';
+
+function drawLoupe() {
   const loupe = $('field-loupe');
-  if (!s.frameReady || !s.hover) {
-    loupe.hidden = true;
+  const ctx = loupe.getContext('2d');
+  const {width: w, height: h} = loupe;
+  ctx.fillStyle = '#0b0d10';
+  ctx.fillRect(0, 0, w, h);
+  const at = s?.hover ?? (s?.selected && s.corners[s.selected]);
+  if (!s?.frameReady || !at) {
+    ctx.fillStyle = '#8a93a3';
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(s?.frameReady ? 'Point at the picture to magnify it' : 'Loading the picture…', w / 2, h / 2 + 4);
+    ctx.textAlign = 'start';
     return;
   }
-  const {width} = stageSize();
-  loupe.hidden = false;
-  loupe.style.left = x > width / 2 ? '10px' : '';
-  loupe.style.right = x > width / 2 ? '' : '10px';
-  const ctx = loupe.getContext('2d');
-  const zoom = Math.max(4, s.view.scale * 3);   // screen px per panorama px inside the loupe
-  const span = loupe.width / zoom;              // panorama px across the loupe
-  const {u, v} = s.hover;
+  const zoom = Math.max(4, s.view.scale * 3);   // canvas px per panorama px inside the loupe
   const k = s.frame.width / F.PANORAMA;
   ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, loupe.width, loupe.height);
-  ctx.drawImage(s.frame, (u - span / 2) * k, (v - span / 2) * k, span * k, span * k, 0, 0, loupe.width, loupe.height);
+  ctx.drawImage(s.frame, (at.u - w / zoom / 2) * k, (at.v - h / zoom / 2) * k, w / zoom * k, h / zoom * k, 0, 0, w, h);
+  // placed corners in view
+  for (const name of NAMES) {
+    const corner = s.corners[name];
+    if (!corner || (s.hover == null && name === s.selected)) continue;
+    const x = (corner.u - at.u) * zoom + w / 2, y = (corner.v - at.v) * zoom + h / 2;
+    if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
+    ctx.strokeStyle = name === s.selected ? '#3d8bfd' : '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.strokeStyle = '#3d8bfd';
   ctx.lineWidth = 1;
-  const c = loupe.width / 2;
+  const cx = w / 2, cy = h / 2;
   ctx.beginPath();
-  ctx.moveTo(c, 0); ctx.lineTo(c, c - 6); ctx.moveTo(c, c + 6); ctx.lineTo(c, loupe.height);
-  ctx.moveTo(0, c); ctx.lineTo(c - 6, c); ctx.moveTo(c + 6, c); ctx.lineTo(loupe.width, c);
+  ctx.moveTo(cx, 0); ctx.lineTo(cx, cy - 6); ctx.moveTo(cx, cy + 6); ctx.lineTo(cx, h);
+  ctx.moveTo(0, cy); ctx.lineTo(cx - 6, cy); ctx.moveTo(cx + 6, cy); ctx.lineTo(w, cy);
   ctx.stroke();
 }
 
@@ -258,10 +279,11 @@ function renderSide() {
     item.dataset.name = name;
     item.classList.toggle('selected', name === s.selected);
     const miss = s.fit?.misses[name];
-    const state = !s.corners[name] ? 'not placed' : miss === undefined ? 'placed' : `${miss.toFixed(1)} yd off`;
+    const state = !s.corners[name] ? '' : miss === undefined ? 'placed' : yardsOff(miss);
     item.innerHTML = `<span class="num">${NAMES.indexOf(name) + 1}</span><span class="what"></span><span class="state"></span>` +
       (s.corners[name] ? '<button class="remove" title="Remove this corner" aria-label="Remove">×</button>' : '');
-    item.querySelector('.what').textContent = LABELS[name];
+    item.querySelector('.what').textContent = SHORT[name];
+    item.title = LABELS[name];
     item.querySelector('.state').textContent = state;
     if (s.corners[name]) item.querySelector('.state').style.color = miss === undefined ? '' : missColor(name);
     list.append(item);
@@ -279,7 +301,7 @@ function renderSide() {
     const [worstName, worst] = Object.entries(s.fit.misses).sort((a, b) => b[1] - a[1])[0];
     state.textContent = worst <= CHECK_YARDS
       ? `Fits: every corner within ${worst.toFixed(1)} yd. Camera ${s.fit.height.toFixed(1)} yd up.`
-      : `Corner ${NAMES.indexOf(worstName) + 1} (${LABELS[worstName].toLowerCase()}) is ${worst.toFixed(1)} yd off: is it the right corner?`;
+      : `Corner ${NAMES.indexOf(worstName) + 1} (${SHORT[worstName]}) is ${yardsOff(worst)}: is it the right corner?`;
     state.classList.add(worst <= CHECK_YARDS ? 'good' : 'warn');
   }
   $('field-size').textContent = `Field: ${s.size.length} × ${s.size.width} yd, ${s.size.endzone} yd end zones` +
@@ -332,12 +354,12 @@ export function wireFieldDialog() {
         draw();
       }
     }
-    drawLoupe(at.x, at.y);
+    if (!s.drag?.moved) drawLoupe();
   });
   stage.addEventListener('pointerleave', () => {
     if (!s) return;
     s.hover = null;
-    $('field-loupe').hidden = true;
+    drawLoupe();
   });
   stage.addEventListener('pointerup', event => {
     if (!s?.drag) return;

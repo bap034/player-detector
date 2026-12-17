@@ -5,23 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612172130">
+<link rel="stylesheet" href="src/style.css?v=202612172141">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612172130",
-    "./src/clips.js": "./src/clips.js?v=202612172130",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612172130",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612172130",
-    "./src/field_calibration.js": "./src/field_calibration.js?v=202612172130",
-    "./src/field_dialog.js": "./src/field_dialog.js?v=202612172130",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612172130",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612172130",
-    "./src/points_model.js": "./src/points_model.js?v=202612172130",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612172130",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612172130",
-    "./src/scanner.js": "./src/scanner.js?v=202612172130",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612172130",
-    "./src/zip.js": "./src/zip.js?v=202612172130"
+    "./src/app.js": "./src/app.js?v=202612172141",
+    "./src/clips.js": "./src/clips.js?v=202612172141",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612172141",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612172141",
+    "./src/field_calibration.js": "./src/field_calibration.js?v=202612172141",
+    "./src/field_dialog.js": "./src/field_dialog.js?v=202612172141",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612172141",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612172141",
+    "./src/points_model.js": "./src/points_model.js?v=202612172141",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612172141",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612172141",
+    "./src/scanner.js": "./src/scanner.js?v=202612172141",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612172141",
+    "./src/zip.js": "./src/zip.js?v=202612172141"
   }
 }</script>
 <!-- release:end -->
@@ -241,7 +241,6 @@
     <div class="field-view">
       <div class="field-stage" id="field-stage" tabindex="0">
         <canvas id="field-canvas"></canvas>
-        <canvas id="field-loupe" width="150" height="150" hidden></canvas>
       </div>
       <div class="field-time">
         <button id="field-back" title="10 s earlier">−10 s</button>
@@ -253,6 +252,7 @@
       </div>
     </div>
     <aside class="field-side">
+      <canvas id="field-loupe" width="320" height="160" aria-label="Magnified view of the picture"></canvas>
       <svg id="field-map" viewBox="-6 -8 122 58" aria-label="Field corners"></svg>
       <ol id="field-corners"></ol>
       <p id="field-fit-state" class="step-state"></p>
