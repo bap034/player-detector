@@ -1029,6 +1029,7 @@ $('export-csv').addEventListener('click', () => {
 
 let movie = null;          // {file, movie (from readMovie) or error}: the open video's sample tables
 let clipsRunning = null;   // an AbortController while clips are being written
+const clipsLeftOut = new Set();   // keys of the clips unticked in Export clips (this visit only; new ones start ticked)
 
 /** The open video's tracks, read once per file (only its header: fast even for a long game). */
 async function movieOf(file) {
@@ -1046,11 +1047,7 @@ async function movieOf(file) {
 
 function clipSettings() {
   const seconds = id => Math.max(0, Number($(id).value) || 0);
-  const scope = $('clips-scope').value;
   return {
-    points: $('clips-points').checked,
-    moments: $('clips-moments').checked,
-    onlyPointId: scope === 'all' ? null : scope,
     padding: {
       point: {before: seconds('clips-point-before'), after: seconds('clips-point-after')},
       moment: {before: seconds('clips-moment-before'), after: seconds('clips-moment-after')},
@@ -1074,33 +1071,80 @@ function openClipsDialog() {
     const kept = JSON.parse(localStorage.getItem(CLIP_SETTINGS_KEY) ?? '{}');
     for (const id of CLIP_INPUTS) if (kept[id] !== undefined) $(id).value = kept[id];
   } catch { /* keep the defaults */ }
-  const scope = $('clips-scope');
-  const sorted = doc.points.slice().sort((a, b) => a.start_s - b.start_s);
-  const focus = doc.points.find(point => point.id === selectedId) ?? pointHere();
-  scope.replaceChildren(new Option(`Every point (${sorted.length})`, 'all'));
-  if (focus) scope.append(new Option(`Only point ${sorted.indexOf(focus) + 1}`, focus.id));
-  scope.value = 'all';
   $('clips-progress').hidden = true;
   $('clips-dialog').showModal();
   renderClipsDialog();
 }
 
+/** Every clip that could be cut, and the ones ticked. */
+function chosenClips() {
+  const every = C.planClips(doc, clipSettings());
+  return {...every, clips: every.clips.filter(clip => !clipsLeftOut.has(clip.key)), every: every.clips};
+}
+
+/** What a clip's row in the Choose list says. */
+function clipLabel(clip) {
+  if (clip.kind === 'point') {
+    const point = doc.points.find(candidate => `point:${candidate.id}` === clip.key);
+    const statsPoint = point && statsLink()?.byPoint.get(point.id);
+    const label = statsPoint && S.pointLabel(statsPoint);
+    return [`Point ${clip.point}`, `${M.formatTime(point.start_s)}–${M.formatTime(point.end_s)}`,
+      label ? `${label.starting} · ${label.score_before.replace('-', '–')}` : ''].filter(Boolean).join(' · ');
+  }
+  return [clip.point ? `P${clip.point}` : 'between points', M.formatTime(clip.moment_s), clip.describe?.text ?? 'moment'].join(' · ');
+}
+
+function renderClipChoices(kind, every, source) {
+  const ofKind = every.filter(clip => clip.kind === kind);
+  const ticked = ofKind.filter(clip => !clipsLeftOut.has(clip.key)).length;
+  const box = $(`clips-${kind}s`);
+  box.checked = ticked > 0;
+  box.indeterminate = ticked > 0 && ticked < ofKind.length;
+  box.disabled = !ofKind.length;
+  $(`clips-${kind}s-toggle`).disabled = !ofKind.length;
+  const extra = kind === 'moment' && ofKind.length && !statsLink() ? ', named without the stats: load them for names' : '';
+  $(`clips-${kind}s-count`).textContent = `(${ticked === ofKind.length ? ofKind.length : `${ticked} of ${ofKind.length}`}${extra})`;
+  $(`clips-${kind}s-list`).replaceChildren(...ofKind.map(clip => {
+    const row = document.createElement('li');
+    const label = document.createElement('label');
+    const tick = document.createElement('input');
+    tick.type = 'checkbox';
+    tick.checked = !clipsLeftOut.has(clip.key);
+    tick.addEventListener('change', () => {
+      if (tick.checked) clipsLeftOut.delete(clip.key);
+      else clipsLeftOut.add(clip.key);
+      renderClipsDialog();
+    });
+    const text = document.createElement('span');
+    text.textContent = clipLabel(clip);
+    text.title = clip.file;
+    const size = document.createElement('span');
+    size.className = 'muted';
+    size.textContent = source ? M.formatBytes(clipBytes(planClip(source, clip.start_s, clip.end_s))) : '';
+    label.append(tick, text);
+    row.append(label, size);
+    return row;
+  }));
+}
+
 async function renderClipsDialog() {
-  const settings = clipSettings();
   localStorage.setItem(CLIP_SETTINGS_KEY, JSON.stringify(Object.fromEntries(CLIP_INPUTS.map(id => [id, $(id).value]))));
-  const every = C.planClips(doc, {...settings, points: true, moments: true});
-  $('clips-points-count').textContent = `(${every.clips.filter(clip => clip.kind === 'point').length})`;
-  $('clips-moments-count').textContent = `(${every.clips.filter(clip => clip.kind === 'moment').length}${statsLink() ? '' : ', named without the stats: load them for names'})`;
-  const {clips, skipped} = C.planClips(doc, settings);
+  const {clips, skipped, every} = chosenClips();
+  let source = null;
+  try {
+    source = await movieOf(videoFile);
+  } catch { /* said below */ }
+  renderClipChoices('point', every, source);
+  renderClipChoices('moment', every, source);
   $('clips-skipped').replaceChildren(...skipped.map(reason => Object.assign(document.createElement('li'), {textContent: `Skipped: ${reason}`})));
   const ready = clips.length > 0 && !clipsRunning;
   $('clips-download').disabled = !ready;
   if (!clips.length) {
-    $('clips-summary').textContent = 'Nothing to cut: mark points (with ends) or moments first.';
+    $('clips-summary').textContent = every.length ? 'Nothing chosen: tick a point or a moment.' : 'Nothing to cut: mark points (with ends) or moments first.';
     return;
   }
   try {
-    const source = await movieOf(videoFile);
+    if (!source) await movieOf(videoFile);   // throws the reason it can't be read
     const bytes = clips.reduce((sum, clip) => sum + clipBytes(planClip(source, clip.start_s, clip.end_s)), 0);
     const seconds = clips.reduce((sum, clip) => sum + clip.end_s - clip.start_s, 0);
     $('clips-summary').textContent = `${clips.length} clip${clips.length === 1 ? '' : 's'} · ${M.formatTime(seconds)} in all · about ${M.formatBytes(bytes)}`;
@@ -1128,8 +1172,7 @@ async function blobCrc(blob, signal, onBytes) {
 
 /** Cuts the clips, then downloads them and clips.json as one zip, a folder inside, showing progress. */
 async function exportClips() {
-  const settings = clipSettings();
-  const {clips} = C.planClips(doc, settings);
+  const {clips} = chosenClips();
   const source = await movieOf(videoFile);
   const progress = $('clips-progress');
   clipsRunning = new AbortController();
@@ -1174,7 +1217,37 @@ async function exportClips() {
 }
 
 $('export-clips').addEventListener('click', openClipsDialog);
-for (const id of ['clips-points', 'clips-moments', 'clips-scope', ...CLIP_INPUTS]) $(id).addEventListener('change', renderClipsDialog);
+for (const id of CLIP_INPUTS) $(id).addEventListener('change', renderClipsDialog);
+
+/** Tick or untick every clip of a kind ('point' or 'moment'). */
+function chooseAll(kind, ticked) {
+  for (const clip of chosenClips().every) {
+    if (clip.kind !== kind) continue;
+    if (ticked) clipsLeftOut.delete(clip.key);
+    else clipsLeftOut.add(clip.key);
+  }
+  renderClipsDialog();
+}
+
+for (const kind of ['point', 'moment']) {
+  // The kind's box: ticks all of them, or (when all are ticked) none.
+  $(`clips-${kind}s`).addEventListener('change', () => {
+    const ofKind = chosenClips().every.filter(clip => clip.kind === kind);
+    chooseAll(kind, ofKind.some(clip => clipsLeftOut.has(clip.key)));
+  });
+  $(`clips-${kind}s-toggle`).addEventListener('click', () => {
+    const pick = $(`clips-${kind}s-pick`);
+    pick.hidden = !pick.hidden;
+    $(`clips-${kind}s-toggle`).setAttribute('aria-expanded', String(!pick.hidden));
+    $(`clips-${kind}s-toggle`).textContent = pick.hidden ? 'Choose…' : 'Hide list';
+  });
+}
+$('clips-dialog').addEventListener('click', event => {
+  const all = event.target.closest('[data-all]');
+  const none = event.target.closest('[data-none]');
+  if (all) chooseAll(all.dataset.all, true);
+  if (none) chooseAll(none.dataset.none, false);
+});
 $('clips-close').addEventListener('click', () => {
   clipsRunning?.abort();
   $('clips-dialog').close();

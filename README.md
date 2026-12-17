@@ -145,7 +145,11 @@ sample is in hand.
 
 - **Points** run from a little before the pull to a little after the end; **moments** from a few seconds
   before (to see the throw that led to a catch) to a moment after. The seconds are yours to set, and are
-  remembered in this browser. Export every point's clips, or only the selected point's.
+  remembered in this browser.
+- Every point and moment is ticked to start with. **Choose…** next to Points or Moments lists each one (with
+  its times, the stats' O/D and score or what happened, and its size) to tick just the ones you want; **All**
+  and **None** are in the list. The Points / Moments box itself ticks all of that kind, or none when all are
+  ticked. Choices last until you leave the page; points and moments marked later start ticked.
 - No re-encoding: the clips copy the video's own frames, so they keep the full quality and a whole game's
   clips take seconds. Each clip still starts exactly at its time (it carries the frames from the keyframe
   before and tells players to start showing at the right one).

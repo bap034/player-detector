@@ -27,6 +27,7 @@ test('points are clipped with padding; a point with no end is skipped and said',
   const {clips, skipped} = planClips(game(), {moments: false});
   assert.deepEqual(clips.map(clip => [clip.file, clip.start_s, clip.end_s]), [['p01.mp4', 8, 73], ['p02.mp4', 98, 163]]);
   assert.deepEqual(skipped, ['point 3 has no end yet']);
+  assert.match(clips[0].key, /^point:/);
 });
 
 test('moments are named by point, order and what happened, and keep their event id', () => {
@@ -40,6 +41,7 @@ test('moments are named by point, order and what happened, and keep their event 
   ]);
   const goal = clips[2];
   assert.equal(goal.event_id, 'e-goal');
+  assert.equal(goal.key, 'moment:e-goal', 'a key to remember a choice by');
   assert.equal(goal.start_s, 64);
   assert.equal(goal.end_s, 71);
   assert.equal(clips[0].start_s, 0, 'never before the video starts');

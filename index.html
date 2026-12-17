@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612170332">
+<link rel="stylesheet" href="src/style.css?v=202612170342">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612170332",
-    "./src/clips.js": "./src/clips.js?v=202612170332",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170332",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170332",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170332",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170332",
-    "./src/points_model.js": "./src/points_model.js?v=202612170332",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170332",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612170332",
-    "./src/scanner.js": "./src/scanner.js?v=202612170332",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612170332",
-    "./src/zip.js": "./src/zip.js?v=202612170332"
+    "./src/app.js": "./src/app.js?v=202612170342",
+    "./src/clips.js": "./src/clips.js?v=202612170342",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170342",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170342",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170342",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170342",
+    "./src/points_model.js": "./src/points_model.js?v=202612170342",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170342",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612170342",
+    "./src/scanner.js": "./src/scanner.js?v=202612170342",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612170342",
+    "./src/zip.js": "./src/zip.js?v=202612170342"
   }
 }</script>
 <!-- release:end -->
@@ -142,13 +142,26 @@
     (open it to unzip). A <code>clips.json</code> goes with them, listing each
     clip's times and, for moments, the stats event, so another tool can show each stat with its clip.</p>
   <fieldset>
-    <label><input type="checkbox" id="clips-points" checked> Points <span id="clips-points-count" class="muted"></span></label>
+    <div class="clips-kind">
+      <label><input type="checkbox" id="clips-points" checked> Points <span id="clips-points-count" class="muted"></span></label>
+      <button class="link" id="clips-points-toggle" aria-expanded="false" aria-controls="clips-points-pick">Choose…</button>
+    </div>
+    <div class="clips-pick" id="clips-points-pick" hidden>
+      <div class="clips-pick-head"><button class="link" data-all="point">All</button> · <button class="link" data-none="point">None</button></div>
+      <ul id="clips-points-list"></ul>
+    </div>
     <span class="pad">from <input id="clips-point-before" type="number" min="0" step="0.5" value="2"> s before the pull
       to <input id="clips-point-after" type="number" min="0" step="0.5" value="3"> s after the end</span>
-    <label><input type="checkbox" id="clips-moments" checked> Moments <span id="clips-moments-count" class="muted"></span></label>
+    <div class="clips-kind">
+      <label><input type="checkbox" id="clips-moments" checked> Moments <span id="clips-moments-count" class="muted"></span></label>
+      <button class="link" id="clips-moments-toggle" aria-expanded="false" aria-controls="clips-moments-pick">Choose…</button>
+    </div>
+    <div class="clips-pick" id="clips-moments-pick" hidden>
+      <div class="clips-pick-head"><button class="link" data-all="moment">All</button> · <button class="link" data-none="moment">None</button></div>
+      <ul id="clips-moments-list"></ul>
+    </div>
     <span class="pad">from <input id="clips-moment-before" type="number" min="0" step="0.5" value="5"> s before
       to <input id="clips-moment-after" type="number" min="0" step="0.5" value="2"> s after the moment</span>
-    <label><select id="clips-scope"></select></label>
   </fieldset>
   <p id="clips-summary"></p>
   <ul id="clips-skipped" class="muted"></ul>

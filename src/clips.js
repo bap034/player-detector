@@ -25,7 +25,8 @@ export function slug(text, length = 60) {
  *   points / moments: which kinds to include; onlyPointId: just that point's clips.
  *   padding: seconds before and after ({point: {before, after}, moment: {before, after}}).
  *   duration_s: the video's length (clips stop there). describe(eventId): {kind, text} for a moment, or null.
- * Returns {clips: [{file, kind, point, start_s, end_s, moment_s?, event_id?, describe?}], skipped: [reasons]}.
+ * Returns {clips: [{key, file, kind, point, start_s, end_s, moment_s?, event_id?, describe?}], skipped: [reasons]}.
+ * key ('point:<point id>' or 'moment:<event id>') stays the same as marks change, for remembering choices.
  */
 export function planClips(document, {points = true, moments = true, onlyPointId = null, padding = PADDING,
   duration_s = Infinity, describe = () => null} = {}) {
@@ -41,7 +42,7 @@ export function planClips(document, {points = true, moments = true, onlyPointId 
         skipped.push(`point ${numberOf(point)} has no end yet`);
         continue;
       }
-      clips.push({file: `p${two(numberOf(point))}.mp4`, kind: 'point', point: numberOf(point),
+      clips.push({key: `point:${point.id}`, file: `p${two(numberOf(point))}.mp4`, kind: 'point', point: numberOf(point),
         ...clamp(point.start_s - padding.point.before, point.end_s + padding.point.after)});
     }
   }
@@ -57,7 +58,7 @@ export function planClips(document, {points = true, moments = true, onlyPointId 
       // A moment between points is named by its time instead of its place in a point.
       const name = [number ? `p${two(number)}-m${two(index)}` : `at-${formatTime(moment.time_s).replace(/:/g, 'm')}s`,
         about ? slug(`${about.kind} ${about.text}`) : ''].filter(Boolean).join('-');
-      clips.push({file: `${name}.mp4`, kind: 'moment', point: number, moment_s: moment.time_s, event_id: moment.event_id,
+      clips.push({key: `moment:${moment.event_id}`, file: `${name}.mp4`, kind: 'moment', point: number, moment_s: moment.time_s, event_id: moment.event_id,
         ...(about && {describe: about}),
         ...clamp(moment.time_s - padding.moment.before, moment.time_s + padding.moment.after)});
     }
