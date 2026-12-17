@@ -149,8 +149,10 @@ sample is in hand.
 - No re-encoding: the clips copy the video's own frames, so they keep the full quality and a whole game's
   clips take seconds. Each clip still starts exactly at its time (it carries the frames from the keyframe
   before and tells players to start showing at the right one).
-- **Save to a folder…** (Chrome, Edge) writes them into a folder you pick; **Download** (any browser) gives
-  each as a download.
+- **Download .zip** gives one zip holding a folder of the clips and `clips.json` (`<video> clips.zip`; open it
+  to unzip). The clips are stored as they are, not compressed (video doesn't shrink), so the zip is the clips'
+  size; making it reads each clip once for its checksum, a few seconds a GB. Zips over 4 GB use the ZIP64
+  extension, which macOS, Windows and `unzip` read.
 - Names say where they belong: `p03.mp4` for point 3, `p03-m05-goal-robyn-fennig-sean-treacy-goal.mp4` for
   its fifth moment (the stats' words, when the stats are loaded), `at-3m20s.mp4` for a moment between points.
 - `clips.json` goes with them (`player-detector/clips` v1): per clip, `file`, `kind` (`point` / `moment`),
@@ -208,6 +210,7 @@ follow-cam video: the panorama for finding players, the follow-cam for watching 
 - `src/mp4_clip.js`: cuts a clip out of an MP4 without re-encoding (copies the samples, writes new headers
   with an edit list for the exact start). Pure: it returns header bytes and byte ranges of the source, which
   the page turns into a Blob of file slices. `src/clips.js`: which clips to cut, their names and `clips.json`.
+  `src/zip.js`: a stored (uncompressed) zip around the clips' Blobs, ZIP64 when needed, and CRC-32.
 - `src/pull_detector.js`: camera-pan measurement, pull suggestions and estimated ends. Pure functions, no DOM.
 - `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
   (`src/mp4_demux.js`, pure), decodes every frame with WebCodecs in a worker and analyzes one every 0.1 s.

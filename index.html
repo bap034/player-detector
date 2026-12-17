@@ -5,20 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612170305">
+<link rel="stylesheet" href="src/style.css?v=202612170332">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612170305",
-    "./src/clips.js": "./src/clips.js?v=202612170305",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170305",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170305",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170305",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170305",
-    "./src/points_model.js": "./src/points_model.js?v=202612170305",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170305",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612170305",
-    "./src/scanner.js": "./src/scanner.js?v=202612170305",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612170305"
+    "./src/app.js": "./src/app.js?v=202612170332",
+    "./src/clips.js": "./src/clips.js?v=202612170332",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170332",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170332",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170332",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170332",
+    "./src/points_model.js": "./src/points_model.js?v=202612170332",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170332",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612170332",
+    "./src/scanner.js": "./src/scanner.js?v=202612170332",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612170332",
+    "./src/zip.js": "./src/zip.js?v=202612170332"
   }
 }</script>
 <!-- release:end -->
@@ -137,7 +138,8 @@
 <dialog id="clips-dialog">
   <h2>Export clips</h2>
   <p class="muted">Cut from the open video on this computer, without re-encoding: full quality, and quick.
-    Each clip starts and ends exactly at its times. A <code>clips.json</code> goes with them, listing each
+    Each clip starts and ends exactly at its times. They download as one zip holding a folder of the clips
+    (open it to unzip). A <code>clips.json</code> goes with them, listing each
     clip's times and, for moments, the stats event, so another tool can show each stat with its clip.</p>
   <fieldset>
     <label><input type="checkbox" id="clips-points" checked> Points <span id="clips-points-count" class="muted"></span></label>
@@ -152,8 +154,7 @@
   <ul id="clips-skipped" class="muted"></ul>
   <progress id="clips-progress" hidden></progress>
   <div class="clips-actions">
-    <button id="clips-folder" title="Pick a folder; the clips and clips.json are written into it">Save to a folder…</button>
-    <button id="clips-download" title="Each clip, and clips.json, as a separate download">Download</button>
+    <button id="clips-download" title="One zip with a folder of the clips and clips.json">Download .zip</button>
     <button id="clips-close">Close</button>
   </div>
 </dialog>
