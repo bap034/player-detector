@@ -798,10 +798,28 @@ for (const box of document.querySelectorAll('#setup [data-drop]')) {
   });
 }
 
-function openSetup() {
+/** The setup over the page (from the Setup button), or as the whole page on a first visit. */
+function openSetup({asPage = false} = {}) {
   renderSetup();
-  if (!$('setup').open) $('setup').showModal();
+  if ($('setup').open) return;
+  document.body.classList.toggle('setup-page', asPage);
+  if (asPage) $('setup').show();
+  else $('setup').showModal();
 }
+
+function closeSetup() {
+  if (paletteSide) closePalette();
+  $('setup').close();
+}
+
+$('setup').addEventListener('close', () => document.body.classList.remove('setup-page'));
+// The palette is placed against the window: close it if the page or the setup scrolls under it.
+window.addEventListener('scroll', () => {
+  if (paletteSide) {
+    closePalette();
+    renderSetup();
+  }
+}, true);
 
 /** Opens the panorama to check its length, and remembers it with the points. */
 function openPanorama(file) {
@@ -1554,7 +1572,7 @@ $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
 $('setup-open').addEventListener('click', openSetup);
 $('setup-open-drop').addEventListener('click', openSetup);
-$('setup-done').addEventListener('click', () => $('setup').close());
+$('setup-done').addEventListener('click', closeSetup);
 $('panorama-file').addEventListener('change', event => {
   const file = event.target.files[0];
   event.target.value = '';
@@ -1588,12 +1606,6 @@ $('setup').addEventListener('click', () => {
   if (paletteSide) {
     closePalette();
     renderSetup();   // drops a hex preview that wasn't taken
-  }
-});
-$('setup').addEventListener('scroll', () => {
-  if (paletteSide) {
-    closePalette();
-    renderSetup();
   }
 });
 $('setup').addEventListener('cancel', event => {
@@ -1671,5 +1683,5 @@ window.addEventListener('beforeunload', () => {
 
 render();
 
-// A new visit starts with the setup.
-openSetup();
+// A new visit starts with the setup, and nothing else, until the game video is open and Start is pressed.
+openSetup({asPage: true});

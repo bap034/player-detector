@@ -222,3 +222,8 @@ dialog td { padding: 3px 10px 3px 0; }
 .sub-step .button.icon { width: 32px; height: 32px; }
 .sub-step .button.icon svg { width: 16px; height: 16px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* first visit: the setup is the page */
+body.setup-page > header > :not(h1), body.setup-page > main { display: none; }
+body.setup-page { overflow-y: auto; }
+body.setup-page #setup { position: static; margin: 28px auto 40px; box-shadow: none; max-height: none; }
