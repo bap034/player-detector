@@ -313,22 +313,6 @@ export function toExport(document, exportedAt = new Date().toISOString()) {
   };
 }
 
-function csvField(value) {
-  const text = value === null || value === undefined ? '' : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-/** extra: more columns, {columns: [names], values: exportedPoint => [values]} (e.g. a stats import's). */
-export function toCsv(document, extra = null) {
-  const rows = [['number', 'start', 'end', 'start_s', 'end_s', 'duration_s', 'start_ref_s', 'end_ref_s', 'note', 'end_estimated',
-    ...(extra?.columns ?? [])]];
-  for (const point of toExport(document, '').points) {
-    rows.push([point.number, formatTime(point.start_s), formatTime(point.end_s), point.start_s, point.end_s,
-      point.duration_s, point.start_ref_s, point.end_ref_s, point.note, point.end_estimated, ...(extra?.values(point) ?? [])]);
-  }
-  return rows.map(row => row.map(csvField).join(',')).join('\n') + '\n';
-}
-
 /** Accepts an export (or a saved document) and rebuilds a document through the checked setters. */
 export function fromExport(data) {
   if (!data || data.format !== FORMAT || data.version !== VERSION) throw Error('Not a player-detector points v1 file');

@@ -137,16 +137,21 @@ dialog td { padding: 3px 10px 3px 0; }
 #clips-dialog { max-width: 560px; }
 #clips-dialog h2 { margin-top: 0; }
 #clips-dialog fieldset { border: 1px solid var(--line); border-radius: 6px; display: grid; gap: 6px; padding: 10px; }
-#clips-dialog .pad { padding-left: 24px; font-size: 13px; color: var(--muted); }
+#clips-dialog .pad { padding-left: 50px; font-size: 13px; color: var(--muted); }
 #clips-dialog input[type="number"] { width: 4em; }
 #clips-dialog progress { width: 100%; }
 #clips-skipped { margin: 0; padding-left: 18px; font-size: 12px; }
 #clips-summary { font-variant-numeric: tabular-nums; }
 .clips-actions { display: flex; gap: 8px; justify-content: flex-end; }
-#clips-dialog .clips-kind { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#clips-dialog .clips-kind { display: flex; align-items: center; gap: 4px; }
+#clips-dialog button.chevron { background: none; border: none; padding: 2px; width: 22px; height: 22px; display: grid; place-items: center; color: var(--muted); cursor: pointer; }
+#clips-dialog button.chevron:hover:not(:disabled) { color: var(--text); background: none; }
+#clips-dialog button.chevron svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease; }
+#clips-dialog button.chevron[aria-expanded="true"] svg { transform: rotate(90deg); }
+#clips-dialog button.chevron:disabled { visibility: hidden; }
 #clips-dialog button.link { background: none; border: none; padding: 0 2px; color: var(--accent); cursor: pointer; font-size: 13px; }
 #clips-dialog button.link:hover:not(:disabled) { text-decoration: underline; background: none; }
-#clips-dialog .clips-pick { margin-left: 24px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+#clips-dialog .clips-pick { margin-left: 26px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
 #clips-dialog .clips-pick-head { font-size: 13px; color: var(--muted); padding: 2px 0 4px; border-bottom: 1px solid var(--line); }
 #clips-dialog .clips-pick ul { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; font-variant-numeric: tabular-nums; }
 #clips-dialog .clips-pick li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 13px; }

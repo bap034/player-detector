@@ -29,7 +29,7 @@ end, the end gives way); a goal can't go past the next point's start. A point ca
 Click a point's start or end time in the list to jump to it; click elsewhere on the row to jump to its start.
 
 Marks autosave in the browser (localStorage, keyed by file name and size), so reopening the same file
-resumes. **Export JSON** / **Export CSV** to keep or share them.
+resumes. **Export JSON** to keep or share them.
 
 **Import points…** loads a JSON export back. The export names the video it was marked on (name, size and
 length), since the video itself is never saved:
@@ -115,7 +115,7 @@ committed anywhere.
   after this video ends.
 - Pairing goes by time, so a missed or extra point doesn't shift the rest. A game with no point times is
   paired in order, and the Stats box says so.
-- **Export JSON / CSV** then carry each point's stats (see below), so you choose whether names leave the
+- **Export JSON** then carries each point's stats (see below), so you choose whether names leave the
   page.
 
 ### Moments: when each stat happened
@@ -146,7 +146,7 @@ sample is in hand.
 - **Points** run from a little before the pull to a little after the end; **moments** from a few seconds
   before (to see the throw that led to a catch) to a moment after. The seconds are yours to set, and are
   remembered in this browser.
-- Every point and moment is ticked to start with. **Choose…** next to Points or Moments lists each one (with
+- Every point and moment is ticked to start with. The **›** before Points or Moments opens a list of each one (with
   its times, the stats' O/D and score or what happened, and its size) to tick just the ones you want; **All**
   and **None** are in the list. The Points / Moments box itself ticks all of that kind, or none when all are
   ticked. Choices last until you leave the page; points and moments marked later start ticked.
@@ -192,13 +192,11 @@ follow-cam video: the panorama for finding players, the follow-cam for watching 
   source time of the clip's first frame, and the `*_ref_s` times land on the source recording's clock. This
   is how results line up with other tools that time events against the full game video (for example a
   stats export whose `main_time_s` is on the original Veo clock).
-- CSV has the same columns plus `start` / `end` as `m:ss` text.
 - With stats loaded, the JSON adds a top-level `stats` (`game`, `read_from`, `paired_by`: `time` or
   `order`, `offset_s`: stats time + offset = video time, and a note that the names came from the loaded
   export), and each point a `stats` object (`null` if it paired with none): `stats_point`, `starting` (`O` /
   `D`, ours), `score_before` (`"1-1"`, us first), `scored_by` (`us` / `them`), `line`, `line_numbers`,
-  `opponent_line`, `substitutions`. The CSV adds `stats_point`, `starting`, `score_before`, `scored_by` and
-  `line` (names separated by `; `). Importing such a file brings back the points only; load the stats again
+  `opponent_line`, `substitutions`. Importing such a file brings back the points only; load the stats again
   for the labels.
 - `moments`: `[{event_id, time_s, time_ref_s}]`, sorted by time, always (marks are kept without the stats).
   `event_id` is the stats export's own id for the event, so another tool holding the same stats (such as the

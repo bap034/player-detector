@@ -132,7 +132,7 @@ function openVideo(file) {
     }
     scan = loadScan();
     refitEnds();   // saved estimates may predate a change in how ends are estimated
-    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv', 'export-clips', 'suggest', 'review']) $(id).disabled = false;
+    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-clips', 'suggest', 'review']) $(id).disabled = false;
     render();
     say(message);
   };
@@ -785,20 +785,6 @@ function exportData() {
   };
 }
 
-function csvExtra() {
-  const link = statsLink();
-  if (!link) return null;
-  return {
-    columns: ['stats_point', 'starting', 'score_before', 'scored_by', 'line'],
-    values: point => {
-      const statsPoint = link.byPoint.get(point.id);
-      if (!statsPoint) return ['', '', '', '', ''];
-      const label = S.pointLabel(statsPoint);
-      return [label.stats_point, label.starting, label.score_before, label.scored_by, label.line.join('; ')];
-    },
-  };
-}
-
 // ---- rendering ----
 
 function render() {
@@ -1020,10 +1006,6 @@ $('export-json').addEventListener('click', () => {
   say(statsLink() ? 'Exported JSON, with each point\'s line from the stats' : 'Exported JSON');
 });
 
-$('export-csv').addEventListener('click', () => {
-  download(`${baseName()}-points.csv`, M.toCsv(doc, csvExtra()), 'text/csv');
-  say(statsLink() ? 'Exported CSV, with each point\'s line from the stats' : 'Exported CSV');
-});
 
 // ---- clips ----
 
@@ -1082,7 +1064,7 @@ function chosenClips() {
   return {...every, clips: every.clips.filter(clip => !clipsLeftOut.has(clip.key)), every: every.clips};
 }
 
-/** What a clip's row in the Choose list says. */
+/** What a clip's row in its list says. */
 function clipLabel(clip) {
   if (clip.kind === 'point') {
     const point = doc.points.find(candidate => `point:${candidate.id}` === clip.key);
@@ -1239,7 +1221,7 @@ for (const kind of ['point', 'moment']) {
     const pick = $(`clips-${kind}s-pick`);
     pick.hidden = !pick.hidden;
     $(`clips-${kind}s-toggle`).setAttribute('aria-expanded', String(!pick.hidden));
-    $(`clips-${kind}s-toggle`).textContent = pick.hidden ? 'Choose…' : 'Hide list';
+    $(`clips-${kind}s-toggle`).title = `${pick.hidden ? 'Show' : 'Hide'} each ${kind}`;
   });
 }
 $('clips-dialog').addEventListener('click', event => {

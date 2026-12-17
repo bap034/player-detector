@@ -194,16 +194,6 @@ test('export with an open point', () => {
   assert.equal(data.points[0].end_ref_s, null);
 });
 
-test('CSV quotes notes and leaves open ends empty', () => {
-  let document = M.setNote(marked(), 'p1', 'stoppage, "long"');
-  document = M.startPoint(document, 500);
-  assert.equal(M.toCsv(document),
-    'number,start,end,start_s,end_s,duration_s,start_ref_s,end_ref_s,note,end_estimated\n' +
-    '1,1:00,2:30,60,150.25,90.25,60,150.25,"stoppage, ""long""",false\n' +
-    '2,4:00,6:40,240,400,160,240,400,,false\n' +
-    '3,8:20,,500,,,500,,,false\n');
-});
-
 test('import rebuilds the same points through the checked setters', () => {
   const document = M.setNote(M.setOffset(marked(), 10), 'p2', 'callahan');
   const rebuilt = M.fromExport(JSON.parse(JSON.stringify(M.toExport(document, ''))));
@@ -237,14 +227,6 @@ test('an export names its video, so an import can ask for it', () => {
   const data = M.toExport(marked(), '');
   assert.deepEqual(data.video, {name: 'game.mp4', size: 123, duration_s: 3600});
   assert.deepEqual(M.fromExport(data).video, data.video);
-});
-
-test('CSV takes extra columns, as a stats import adds', () => {
-  const document = M.endPoint(M.startPoint(blank(), 60), 90);
-  const csv = M.toCsv(document, {columns: ['starting', 'line'], values: point => [point.number === 1 ? 'D' : '', 'A; B, C']});
-  const [header, row] = csv.trim().split('\n');
-  assert.ok(header.endsWith(',end_estimated,starting,line'));
-  assert.ok(row.endsWith(',false,D,"A; B, C"'));
 });
 
 test('an export with stats added still imports (the stats fields are ignored)', () => {
