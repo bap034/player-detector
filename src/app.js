@@ -634,7 +634,8 @@ function setStep(id, {done = false, warn = false, blocked = false, state = ''}) 
   const step = $(id);
   step.classList.toggle('done', done);
   step.classList.toggle('warn', warn && !done);
-  step.classList.toggle('blocked', blocked);
+  // a step waiting on an earlier one is dimmed, unless it has already been acted on (so it can be adjusted)
+  step.classList.toggle('blocked', blocked && !done && !warn);
   $(`${id}-state`).textContent = state;
 }
 
@@ -803,7 +804,7 @@ for (const box of document.querySelectorAll('#setup [data-drop]')) {
     const files = [...event.dataTransfer.files];
     const file = files.find(step.accepts);
     if (!file) return say(files.length ? step.wrong : 'Drop a file here', {error: true});
-    if (box.classList.contains('blocked')) return say('Open the game video first', {error: true});
+    if (box.classList.contains('blocked')) return say($(`${box.id}-state`).textContent.replace(/\.$/, '') || 'Open the game video first', {error: true});
     feed(step.input, file);
   });
 }
@@ -880,7 +881,7 @@ function fieldFit() {
 const panoramaOpen = () => Boolean(panoramaFile && doc.panorama && panoramaFile.name === doc.panorama.name && panoramaFile.size === doc.panorama.size);
 
 function fieldState(open) {
-  if (!open) return {blocked: true, state: 'Open the game video first.'};
+  if (!open) return {blocked: true};   // the panorama step above already says to open the video
   const solved = fieldFit();
   if (!solved) {
     return panoramaOpen() ? {state: 'Mark the field\'s corners on the panorama, so players can be placed on the field.'}

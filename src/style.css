@@ -59,7 +59,11 @@ main { flex: 1; display: flex; min-height: 0; }
 .sub-step.warn .sub-check { stroke: var(--warn); }
 .setup-steps > li.warn > .step-mark { border-color: var(--warn); color: var(--warn); }
 .setup-steps li.warn > .step-body .step-state, .sub-step.warn .step-state { color: var(--warn); }
-.setup-steps li.blocked .button { opacity: .45; pointer-events: none; }
+/* a step that can't be used yet: dimmed, except the line saying what it waits for */
+.setup-steps > li.blocked > .step-mark, .setup-steps > li.blocked :is(.step-head, p.muted, .team-colors, .button),
+.sub-step.blocked :is(.step-head, .button) { opacity: .4; transition: opacity .15s; }
+.setup-steps li.blocked .button, .setup-steps li.blocked .swatch, .sub-step.blocked .button { pointer-events: none; }
+.setup-steps li.blocked .step-state, .sub-step.blocked .step-state { color: var(--muted); }
 /* a file dragged over a step */
 .setup-steps > li.drag, .sub-step.drag { border-style: dashed; border-color: var(--accent); background: #172235; box-shadow: none; }
 /* team colours */
