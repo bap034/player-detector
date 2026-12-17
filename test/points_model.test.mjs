@@ -252,3 +252,32 @@ test('an export with stats added still imports (the stats fields are ignored)', 
   const withStats = {...exported, stats: {game: 'x'}, points: exported.points.map(point => ({...point, stats: {line: ['A']}}))};
   assert.equal(M.fromExport(withStats).points.length, 1);
 });
+
+test('moments: set, replace, clear, export and import', () => {
+  let document = M.setOffset(M.endPoint(M.startPoint(blank(), 60), 90), 100);
+  document = M.setMoment(document, 'ev-2', 75.5);
+  document = M.setMoment(document, 'ev-1', 70);
+  assert.deepEqual(document.moments, [{event_id: 'ev-1', time_s: 70}, {event_id: 'ev-2', time_s: 75.5}]);
+  document = M.setMoment(document, 'ev-1', 80);   // marked again: replaces
+  assert.deepEqual(document.moments.map(m => m.event_id), ['ev-2', 'ev-1']);
+  assert.equal(M.momentTimes(document).get('ev-1'), 80);
+  const exported = M.toExport(document, 'x');
+  assert.deepEqual(exported.moments[0], {event_id: 'ev-2', time_s: 75.5, time_ref_s: 175.5});
+  assert.deepEqual(M.fromExport(exported).moments, document.moments);
+  document = M.clearMoment(document, 'ev-2');
+  assert.deepEqual(document.moments.map(m => m.event_id), ['ev-1']);
+  assert.throws(() => M.clearMoment(document, 'ev-2'), /not marked/);
+  assert.throws(() => M.setMoment(document, '', 1), /event id/);
+  assert.throws(() => M.setMoment(document, 'ev-3', -1), /Invalid time/);
+});
+
+test('documents from before moments still load and gain moments', () => {
+  const old = M.toExport(M.startPoint(blank(), 10), 'x');
+  delete old.moments;
+  const document = M.fromExport(old);
+  assert.deepEqual(document.moments, []);
+  assert.equal(M.setMoment(document, 'e', 12).moments.length, 1);
+  const legacy = {...document};
+  delete legacy.moments;   // a document saved in the browser before this version
+  assert.equal(M.setMoment(legacy, 'e', 12).moments.length, 1);
+});

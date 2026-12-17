@@ -9,7 +9,10 @@
 // where each point (one per point, in order) is
 //   {number, starting ('O' | 'D', for our team, or null), score: {us, them} before it, scoredBy ('us' |
 //    'them' | null), stats_s (its start on the export's video clock, or null), line and opponentLine
-//    ([{id, name, number}]), substitutions ([{side, in, out}])}.
+//    ([{id, name, number}]), substitutions ([{side, in, out}]), events}.
+// events are the point's moments in stats order, each one thing to find in the video:
+//   {id (the stats event's own id), kind ('pickup' | 'catch' | 'goal' | 'turnover'), side ('us' | 'them'),
+//    text ('Vicki → Harper · goal'), player / receiver / blocker (names, or null)}.
 // Readers so far: the stats website's library export ('righttrousers' v1). The stats app's own export is
 // expected to carry the same values; it gets its own reader once a sample is in hand.
 
@@ -76,7 +79,7 @@ function libraryGame(data, game) {
     if (current.scoredBy) score[current.scoredBy]++;
     points.push(current);
   };
-  for (const event of game.events) {
+  for (const [eventIndex, event] of game.events.entries()) {
     if (event.type === 'point_start') {
       finish();
       const index = points.length;
@@ -92,8 +95,12 @@ function libraryGame(data, game) {
         line: (event.line ?? []).map(person),
         opponentLine: (event.opponentLine ?? []).map(person),
         substitutions: [],
+        events: [],
       };
     } else if (current) {
+      const moment = libraryMoment(event, person);
+      // An event without its own id gets one from its place in the game (stable for the same export).
+      if (moment) current.events.push({...moment, id: moment.id ?? `${game.id}#${eventIndex}`});
       if (event.type === 'point_end' && (event.winner === 'us' || event.winner === 'them')) current.scoredBy = event.winner;
       else if (isGoal(event) && !current.scoredBy && (event.side === 'us' || event.side === 'them')) current.scoredBy = event.side;
       else if (event.type === 'substitution') {
@@ -107,6 +114,36 @@ function libraryGame(data, game) {
     us: teamName(data, game.teamId), opponent: game.opponent ?? null, videoLink: game.videoLink || null,
     timeSource: source, points,
   };
+}
+
+const OUTCOMES = {goal: 'goal', throwaway: 'throwaway', drop: 'drop', stall: 'stall'};
+
+/** A library event as a moment to find in the video, or null (forces, substitutions, point ends). */
+function libraryMoment(event, person) {
+  const name = id => (id && id !== 'unguarded' ? person(id).name : null);
+  const side = event.side === 'us' || event.side === 'them' ? event.side : null;
+  if (event.type === 'possession_start') {
+    const player = name(event.playerId), puller = name(event.pullerId);
+    return {id: event.id, kind: 'pickup', side, player, receiver: null, blocker: null,
+      text: `${player ?? 'Someone'} picks up` + (puller ? ` (pull by ${puller})` : '')};
+  }
+  if (event.type === 'pass') {
+    const player = name(event.throwerId), receiver = name(event.receiverId), blocker = name(event.blockerId);
+    const outcome = event.outcome === 'block' ? `blocked${blocker ? ` by ${blocker}` : ''}` : OUTCOMES[event.outcome] ?? '';
+    const kind = event.outcome === 'goal' ? 'goal' : event.outcome === 'complete' || !event.outcome ? 'catch' : 'turnover';
+    const throw_ = event.outcome === 'stall' || !receiver ? (player ?? 'Someone') : `${player ?? 'Someone'} → ${receiver}`;
+    return {id: event.id, kind, side, player, receiver, blocker, text: throw_ + (outcome ? ` · ${outcome}` : '')};
+  }
+  if (event.type === 'turnover') {
+    const blocker = name(event.blockerId);
+    const why = String(event.reason ?? '').replace(/_/g, ' ');
+    return {id: event.id, kind: 'turnover', side, player: null, receiver: null, blocker,
+      text: `Turnover${why ? ` · ${why}` : ''}${blocker ? ` · block by ${blocker}` : ''}${event.callahan ? ' · Callahan' : ''}`};
+  }
+  if (event.type === 'unattributed_goal') {
+    return {id: event.id, kind: 'goal', side, player: null, receiver: null, blocker: null, text: 'Goal'};
+  }
+  return null;
 }
 
 // ---- on the plain shape ----

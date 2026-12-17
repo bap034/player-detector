@@ -8,6 +8,9 @@
 //     clip's first frame, which puts exported times on the source clock.
 //   - A point starts at the pull and ends at the goal (or whenever play stops for good). A point may
 //     be open (end_s null) while marking is in progress. Points never overlap.
+//   - moments: when stats events happened, [{event_id, time_s}] sorted by time. event_id is the stats
+//     export's own id for the event; what the event was (names, outcome) stays in the stats, so a
+//     document keeps no copy of them.
 //   - end_estimated: the end is a default (the next pull), not a marked goal. An estimated end gives
 //     way when a point starts or moves into it, and fitEstimatedEnds keeps it at the next pull. Marking
 //     or setting the end makes it a real one.
@@ -32,6 +35,7 @@ export function createDocument({video = null, offsetSeconds = 0, clockNote = ''}
     clock: {offset_s: round3(offsetSeconds), note: clockNote},
     nextId: 1,
     points: [],
+    moments: [],
   };
 }
 
@@ -185,6 +189,29 @@ export function latestReached(times, t, lead = 0) {
   return found;
 }
 
+// ---- moments ----
+
+const momentsOf = document => document.moments ?? [];
+
+/** Records when a stats event happened (replacing any earlier time for it). */
+export function setMoment(document, eventId, seconds) {
+  if (typeof eventId !== 'string' || !eventId) throw Error('A moment needs a stats event id');
+  const time_s = checkTime(seconds);
+  const moments = momentsOf(document).filter(moment => moment.event_id !== eventId);
+  moments.push({event_id: eventId, time_s});
+  return {...document, moments: moments.sort((a, b) => a.time_s - b.time_s)};
+}
+
+export function clearMoment(document, eventId) {
+  if (!momentsOf(document).some(moment => moment.event_id === eventId)) throw Error('That moment is not marked');
+  return {...document, moments: momentsOf(document).filter(moment => moment.event_id !== eventId)};
+}
+
+/** event id → time_s */
+export function momentTimes(document) {
+  return new Map(momentsOf(document).map(moment => [moment.event_id, moment.time_s]));
+}
+
 export function setNote(document, id, note) {
   if (!document.points.some(point => point.id === id)) throw Error(`No point ${id}`);
   return {...document, points: document.points.map(point => point.id === id ? {...point, note: String(note)} : point)};
@@ -282,6 +309,7 @@ export function toExport(document, exportedAt = new Date().toISOString()) {
       end_estimated: Boolean(point.end_estimated && point.end_s !== null),
       note: point.note,
     })),
+    moments: momentsOf(document).map(moment => ({...moment, time_ref_s: round3(moment.time_s + offset)})),
   };
 }
 
@@ -313,5 +341,6 @@ export function fromExport(data) {
     }
     if (point.note) document = setNote(document, id, point.note);
   }
+  for (const moment of data.moments ?? []) document = setMoment(document, moment.event_id, moment.time_s);
   return document;
 }

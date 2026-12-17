@@ -135,3 +135,27 @@ test('labels a point for the list and the export', () => {
   assert.deepEqual(label.substitutions, [{side: 'us', in: 'U Player 10', out: 'U Player 4'}]);
   assert.equal(S.describeLine(point.line.slice(0, 2)), 'U Player 4 4, U Player 5 5');
 });
+
+test('each point lists its moments in stats order, with ids', () => {
+  const data = library();
+  data.games[0].events.splice(1, 0,
+    {type: 'possession_start', id: 'e-pick', side: 'them', playerId: 't2', pullerId: 'u1'},
+    {type: 'force', id: 'e-force', side: 'us', force: 'backhand'},
+    {type: 'pass', id: 'e-block', side: 'them', throwerId: 't2', receiverId: 't3', outcome: 'block', blockerId: 'u5'},
+    {type: 'turnover', id: 'e-turn', side: 'us', reason: 'opponent_error', blockerId: null},
+    {type: 'pass', id: 'e-stall', side: 'us', throwerId: 'u2', receiverId: null, outcome: 'stall'});
+  const point = S.findGame(S.readStats(data), 'g1').points[0];
+  assert.deepEqual(point.events.slice(0, 4).map(e => [e.id, e.kind, e.side, e.text]), [
+    ['e-pick', 'pickup', 'them', 'T Player 2 picks up (pull by U Player 1)'],
+    ['e-block', 'turnover', 'them', 'T Player 2 → T Player 3 · blocked by U Player 5'],
+    ['e-turn', 'turnover', 'us', 'Turnover · opponent error'],
+    ['e-stall', 'turnover', 'us', 'U Player 2 · stall'],
+  ]);
+  // The fixture's own passes: a completion, then the goal.
+  assert.deepEqual(point.events.slice(4).map(e => [e.kind, e.text]), [
+    ['catch', 'Someone'], ['goal', 'Someone · goal']]);
+  const later = S.findGame(S.readStats(library()), 'g1').points;
+  assert.equal(later[2].events.at(-1).text, 'Goal');   // an unattributed goal
+  assert.ok(later.every(p => p.events.every(e => typeof e.id === 'string')));
+  assert.equal(later[0].events[0].id, 'g1#1');   // no id in the file: its place in the game
+});

@@ -27,6 +27,7 @@ let reviewing = false;                 // points only: playback skips the time b
 let pendingImport = null;   // points imported before their video was opened
 let stats = null;           // a loaded stats export, read into plain games: in memory only, never saved
 let statsGameId = null;     // the game in it that this video shows
+let momentTarget = null;    // the stats event m marks next (its id), or null for the point's first unmarked
 
 // ---- status ----
 
@@ -59,6 +60,7 @@ function commit(next, message = '') {
 function undo() {
   if (!undoStack.length) return say('Nothing to undo');
   redoStack.push(doc);
+  momentTarget = null;   // back to the first moment not marked
   doc = fitEnds(undoStack.pop());   // suggestions dismissed since then still count
   save();
   render();
@@ -68,6 +70,7 @@ function undo() {
 function redo() {
   if (!redoStack.length) return say('Nothing to redo');
   undoStack.push(doc);
+  momentTarget = null;
   doc = fitEnds(redoStack.pop());   // suggestions dismissed since then still count
   save();
   render();
@@ -547,6 +550,8 @@ function statsLink() {
     game, pairing,
     byPoint: new Map(pairing.pairs.map(pair => [points[pair.marked].id, game.points[pair.stats]])),
     byStats: new Map(pairing.pairs.map(pair => [pair.stats, points[pair.marked]])),
+    // stats event id → {event, statsPoint}
+    events: new Map(game.points.flatMap(statsPoint => statsPoint.events.map(event => [event.id, {event, statsPoint}]))),
   };
   linkCache = {doc, gameId: statsGameId, stats, link};
   return link;
@@ -561,9 +566,10 @@ async function loadStats(file) {
     statsGameId = suggested ?? S.listGames(stats)[0].id;
     render();
     const game = S.findGame(stats, statsGameId);
+    const count = `${stats.games.length} game${stats.games.length === 1 ? '' : 's'}`;
     say(suggested
-      ? `Stats loaded (${stats.games.length} games). This video's points fit ${S.describeGame(game)}`
-      : `Stats loaded (${stats.games.length} games). Pick this video's game in the Stats box`);
+      ? `Stats loaded (${count}). This video's points fit ${S.describeGame(game)}`
+      : `Stats loaded (${count}). Pick this video's game in the Stats box`);
   } catch (problem) {
     say(`Could not read the stats: ${problem.message}`, {error: true});
   }
@@ -639,6 +645,118 @@ function renderStats() {
   });
 }
 
+// ---- moments ----
+
+/** The point the moments are for (the one the playhead is at: marks go at the playhead) and its stats events. */
+function momentsHere() {
+  const link = statsLink();
+  if (!link) return null;
+  const point = pointHere();
+  const statsPoint = point && link.byPoint.get(point.id);
+  if (!statsPoint) return {link, point, statsPoint: null, events: []};
+  return {link, point, statsPoint, events: statsPoint.events};
+}
+
+/** The event m marks: the chosen one if it belongs to this point, else the first one not marked yet. */
+function currentTarget(events, times) {
+  return events.find(event => event.id === momentTarget) ?? events.find(event => !times.has(event.id)) ?? null;
+}
+
+/** Where a point's moments may lie: its start (less a little) to its end or the next point's start. */
+function momentSpan(point) {
+  const points = doc.points.slice().sort((a, b) => a.start_s - b.start_s);
+  const next = points[points.findIndex(candidate => candidate.id === point.id) + 1];
+  return {from: point.start_s - 2, to: (point.end_s ?? next?.start_s ?? video.duration ?? Infinity) + 5};
+}
+
+function markMoment() {
+  const here = momentsHere();
+  if (!here) return say('Load the stats first: moments come from its events', {error: true});
+  if (!here.statsPoint) return say(here.point ? `Point ${M.pointNumber(doc, here.point.id)} is not paired with a point in the stats` : 'Go to a point first', {error: true});
+  const times = M.momentTimes(doc);
+  const target = currentTarget(here.events, times);
+  if (!target) return say(`Every moment of point ${M.pointNumber(doc, here.point.id)} is marked. Click one to mark it again`);
+  const t = video.currentTime;
+  const span = momentSpan(here.point);
+  if (t < span.from || t > span.to) {
+    return say(`The playhead is outside point ${M.pointNumber(doc, here.point.id)}: go to the moment first`, {error: true});
+  }
+  // Out of stats order is allowed (the stats or the earlier mark may be off) but said.
+  const index = here.events.indexOf(target);
+  const before = here.events.slice(0, index).filter(event => times.has(event.id) && times.get(event.id) > t);
+  const after = here.events.slice(index + 1).filter(event => times.has(event.id) && times.get(event.id) < t);
+  const order = before.length || after.length ? ` (out of order with ${(before[0] ?? after[0]).text}: check it)` : '';
+  const was = times.has(target.id) ? `, was ${M.formatTime(times.get(target.id), {millis: true})}` : '';
+  attempt(() => {
+    const next = M.setMoment(doc, target.id, t);
+    const marked = M.momentTimes(next);
+    momentTarget = here.events.slice(index + 1).find(event => !marked.has(event.id))?.id ?? null;
+    commit(next, `${target.text} at ${M.formatTime(t, {millis: true})}${was}${order}`);
+  });
+}
+
+function clearMomentMark(event) {
+  attempt(() => {
+    momentTarget = event.id;
+    commit(M.clearMoment(doc, event.id), `Cleared ${event.text} (z to undo)`);
+  });
+}
+
+function renderMoments() {
+  const here = momentsHere();
+  $('moments-box').hidden = !here;
+  if (!here) return;
+  const list = $('moments');
+  list.replaceChildren();
+  $('mark-moment').disabled = !here.statsPoint || !video.duration;
+  if (!here.statsPoint) {
+    $('moments-summary').textContent = here.point ? `point ${M.pointNumber(doc, here.point.id)} is not in the stats` : 'go to a point';
+    return;
+  }
+  const times = M.momentTimes(doc);
+  const target = currentTarget(here.events, times);
+  const done = here.events.filter(event => times.has(event.id)).length;
+  $('moments-summary').textContent = `point ${M.pointNumber(doc, here.point.id)} · ${done} of ${here.events.length} marked`;
+  for (const event of here.events) {
+    const row = document.createElement('li');
+    row.className = [event === target ? 'next' : '', times.has(event.id) ? 'marked' : '', `side-${event.side}`, `kind-${event.kind}`].filter(Boolean).join(' ');
+    const when = document.createElement('span');
+    when.className = 'when';
+    if (times.has(event.id)) {
+      when.textContent = M.formatTime(times.get(event.id));
+      when.title = 'Go to a moment before';
+      when.addEventListener('click', clickEvent => {
+        clickEvent.stopPropagation();
+        seek(times.get(event.id) - 1);
+      });
+    } else {
+      when.textContent = '–';
+    }
+    const what = document.createElement('span');
+    what.className = 'why';
+    const team = event.side === 'us' ? here.link.game.us : event.side === 'them' ? here.link.game.opponent : '';
+    what.textContent = event.text;
+    what.title = `${team ? `${team}: ` : ''}${event.text}. Click to mark this one next`;
+    row.append(when, what);
+    if (times.has(event.id)) {
+      const clear = document.createElement('button');
+      clear.textContent = '✕';
+      clear.title = 'Clear this mark';
+      clear.addEventListener('click', clickEvent => {
+        clickEvent.stopPropagation();
+        clearMomentMark(event);
+      });
+      row.append(clear);
+    }
+    row.addEventListener('click', () => {
+      momentTarget = event.id;
+      renderMoments();
+      say(`Next: ${event.text}. Press m when it happens`);
+    });
+    list.append(row);
+  }
+}
+
 /** The export with each point's line, O/D and score from the stats, when they are loaded. */
 function exportData() {
   const data = M.toExport(doc);
@@ -655,6 +773,11 @@ function exportData() {
         'the page keeps no copy of that export.',
     },
     points: data.points.map(point => ({...point, stats: link.byPoint.has(point.id) ? S.pointLabel(link.byPoint.get(point.id)) : null})),
+    moments: data.moments.map(moment => {
+      const found = link.events.get(moment.event_id);
+      return {...moment, stats: found ? {stats_point: found.statsPoint.number, kind: found.event.kind, side: found.event.side,
+        text: found.event.text, player: found.event.player, receiver: found.event.receiver, blocker: found.event.blocker} : null};
+    }),
   };
 }
 
@@ -678,6 +801,7 @@ function render() {
   renderTimeline();
   renderSuggestions();
   renderStats();
+  renderMoments();
   renderList();
   renderClock();
   const offset = doc.clock.offset_s;
@@ -688,7 +812,7 @@ function render() {
 
 function renderTimeline() {
   const timeline = $('timeline');
-  timeline.querySelectorAll('.seg, .hint').forEach(element => element.remove());
+  timeline.querySelectorAll('.seg, .hint, .moment').forEach(element => element.remove());
   const duration = video.duration;
   if (!duration) return;
   doc.points.forEach((point, index) => {
@@ -702,6 +826,13 @@ function renderTimeline() {
     segment.append(label);
     timeline.append(segment);
   });
+  for (const moment of doc.moments ?? []) {
+    const tick = document.createElement('div');
+    tick.className = 'moment';
+    tick.style.left = `${(moment.time_s / duration) * 100}%`;
+    tick.title = `Moment ${M.formatTime(moment.time_s)}`;
+    timeline.append(tick);
+  }
   for (const item of suggestionStates()) {
     if (item.state === 'dismissed') continue;
     const hint = document.createElement('div');
@@ -815,6 +946,7 @@ function renderClock() {
   if (listed?.id !== lastCurrentId) {
     lastCurrentId = listed?.id;
     renderList();
+    renderMoments();
   }
 }
 
@@ -942,6 +1074,7 @@ $('stats-game').addEventListener('change', event => {
   say(`Stats: ${S.describeGame(S.findGame(stats, statsGameId))}`);
 });
 $('stats-forget').addEventListener('click', forgetStats);
+$('mark-moment').addEventListener('click', markMoment);
 $('mark-pull').addEventListener('click', markPull);
 $('suggest').addEventListener('click', runScan);
 $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
@@ -981,6 +1114,7 @@ document.addEventListener('keydown', event => {
   const keys = {
     ' ': () => (video.paused ? video.play() : video.pause()),
     n: markPull,
+    m: markMoment,
     w: () => setReviewing(!reviewing),
     g: markGoal,
     s: () => moveSelected('start_s'),

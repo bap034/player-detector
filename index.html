@@ -5,18 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612170151">
+<link rel="stylesheet" href="src/style.css?v=202612170247">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612170151",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170151",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170151",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170151",
-    "./src/points_model.js": "./src/points_model.js?v=202612170151",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170151",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612170151",
-    "./src/scanner.js": "./src/scanner.js?v=202612170151",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612170151"
+    "./src/app.js": "./src/app.js?v=202612170247",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170247",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170247",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170247",
+    "./src/points_model.js": "./src/points_model.js?v=202612170247",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170247",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612170247",
+    "./src/scanner.js": "./src/scanner.js?v=202612170247",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612170247"
   }
 }</script>
 <!-- release:end -->
@@ -85,6 +85,17 @@
       <p id="stats-summary" class="muted"></p>
       <ol id="stats-points"></ol>
     </section>
+    <section id="moments-box" hidden>
+      <div class="moments-head">
+        <strong>Moments</strong>
+        <span id="moments-summary" class="muted"></span>
+        <button id="mark-moment" title="Mark the highlighted event at the playhead (m)">Mark (m)</button>
+      </div>
+      <p id="moments-help" class="muted">The stats' events for the point you're in. Press <kbd>m</kbd> when the
+        highlighted one happens (the catch, the pick-up, the turnover); the next one is highlighted. Click a row
+        to mark that one instead.</p>
+      <ol id="moments"></ol>
+    </section>
     <details id="clock-box">
       <summary>Clock offset <span id="offset-summary" class="muted"></span></summary>
       <p class="muted">Exports add this to every time as <code>*_ref_s</code>. For a clip trimmed from a longer
@@ -107,6 +118,7 @@
     <tr><td><kbd>w</kbd></td><td>points only: play just the marked points, skipping the time between them</td></tr>
     <tr><td><kbd>n</kbd></td><td>pull: start a point at the playhead</td></tr>
     <tr><td><kbd>g</kbd></td><td>goal: end the selected point at the playhead (anywhere after its start, up to the next point's start); with none selected, the point the playhead is in</td></tr>
+    <tr><td><kbd>m</kbd></td><td>moment: the highlighted stats event (a catch, pick-up, turnover or goal) happens at the playhead</td></tr>
     <tr><td><kbd>s</kbd> / <kbd>e</kbd></td><td>move the selected point's start / end to the playhead</td></tr>
     <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>previous / next point</td></tr>
     <tr><td><kbd>Delete</kbd></td><td>delete the selected point</td></tr>

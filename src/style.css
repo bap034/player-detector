@@ -112,3 +112,23 @@ dialog td { padding: 3px 10px 3px 0; }
 #points tr:has(+ tr.line) td { border-bottom: none; }
 #points tr.line td { font-size: 12px; color: #b8c2cf; padding: 0 4px 4px 22px; white-space: normal; }
 #points tr.line.current td:first-child { box-shadow: inset 3px 0 var(--accent); color: #b8c2cf; font-weight: 400; }
+
+/* moments */
+#moments-box { margin: 12px 0; }
+.moments-head { display: flex; gap: 8px; align-items: center; }
+.moments-head span { flex: 1; font-size: 12px; }
+.moments-head button { padding: 2px 8px; font-size: 12px; }
+#moments-help { font-size: 12px; margin: 4px 0; }
+#moments { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; font-variant-numeric: tabular-nums; }
+#moments li { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 8px; border-bottom: 1px solid #20262f; cursor: pointer; border-radius: 3px; }
+#moments li .when { width: 44px; }
+#moments li.marked .when { cursor: pointer; }
+#moments li.marked .when:hover { color: var(--accent); text-decoration: underline; }
+#moments li .why { flex: 1; font-size: 13px; }
+#moments li.side-them .why { color: var(--muted); }
+#moments li.kind-goal .why, #moments li.kind-turnover .why { font-weight: 600; }
+#moments li.marked { opacity: .6; }
+#moments li.next { background: #222b38; box-shadow: inset 3px 0 var(--accent); opacity: 1; }
+#moments li.next .when { color: var(--accent); font-weight: 600; }
+#moments button { padding: 1px 6px; font-size: 11px; }
+#timeline .moment { position: absolute; bottom: 2px; width: 2px; height: 8px; margin-left: -1px; background: #ffd166; pointer-events: none; }

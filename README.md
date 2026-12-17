@@ -12,6 +12,7 @@ Open the page, drop in a game video (or use *Open video…*), and mark each poin
 | `space` | play / pause |
 | `w` | **points only**: play just the marked points, skipping the time between them (stops after the last) |
 | `n` | **pull**: start a point at the playhead |
+| `m` | **moment**: the highlighted stats event happens at the playhead (with stats loaded; see Step 2) |
 | `g` | **goal**: end the selected point at the playhead, earlier or later than its end so far: anywhere after its start, up to the next point's start. With no point selected, the latest point starting before the playhead |
 | `s` / `e` | move the selected point's start / end to the playhead |
 | `[` / `]` | previous / next point |
@@ -117,12 +118,29 @@ committed anywhere.
 - **Export JSON / CSV** then carry each point's stats (see below), so you choose whether names leave the
   page.
 
+### Moments: when each stat happened
+
+With stats loaded, the **Moments** box lists the stats' events for the point the playhead is in, in the
+order they were recorded: the pick-up after the pull (or a turnover), each pass (`Vicki → Harper`, with
+`goal`, `throwaway`, `drop`, `blocked by …` or `stall` when it ended that way) and other turnovers. The stats
+know what happened and in what order, but not when; this is where you add the when:
+
+- Play the point and press `m` (or **Mark**) when the highlighted event happens: the catch for a pass, the
+  pick-up, the turnover. The next one is highlighted.
+- Click a row to mark that one next instead (to skip one, or to redo a mark: marking again replaces the
+  time). A mark out of the stats' order is kept but flagged. ✕ clears a mark; `z` undoes.
+- Marks show as small ticks on the timeline; click a marked time to go to just before it.
+- Marks are saved in the browser with your points, as the stats event's id and a time only. The names stay
+  in the stats export, so the page needs it loaded again to show them.
+
+This is the manual first step; later, tracking can suggest the moments for you to confirm.
+
 Read so far: the stats website's library export (`"format": "righttrousers"`, version 1). The stats app's
 own export is expected to carry the same values; it gets its own reader in `src/stats_import.js` once a
 sample is in hand.
 
-Planned next: find each player of the point's line on the field (on Veo's panorama), then cut per-point
-clips in the browser.
+Planned next: clips of each moment and point, cut in the browser; then finding each player of the point's
+line on the field (on Veo's panorama).
 
 ## Export format (`player-detector/points` v1)
 
@@ -154,6 +172,11 @@ clips in the browser.
   `opponent_line`, `substitutions`. The CSV adds `stats_point`, `starting`, `score_before`, `scored_by` and
   `line` (names separated by `; `). Importing such a file brings back the points only; load the stats again
   for the labels.
+- `moments`: `[{event_id, time_s, time_ref_s}]`, sorted by time, always (marks are kept without the stats).
+  `event_id` is the stats export's own id for the event, so another tool holding the same stats (such as the
+  stats website) can join each moment to its stat directly. With stats loaded, each moment adds `stats`:
+  `stats_point`, `kind` (`pickup` / `catch` / `goal` / `turnover`), `side` (`us` / `them`), `text`, and
+  `player`, `receiver`, `blocker` (names or `null`). Importing a file brings the moments back.
 
 ## Code
 
