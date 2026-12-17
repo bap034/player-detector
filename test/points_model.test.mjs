@@ -263,3 +263,37 @@ test('documents from before moments still load and gain moments', () => {
   delete legacy.moments;   // a document saved in the browser before this version
   assert.equal(M.setMoment(legacy, 'e', 12).moments.length, 1);
 });
+
+test('team colours: set, cleared, checked, and carried through export and import', () => {
+  let document = blank();
+  assert.deepEqual(M.teamColors(document), {us: {color: null, from: null}, them: {color: null, from: null}});
+  document = M.setTeamColor(document, 'us', '#F4F4F4', 'stats');
+  document = M.setTeamColor(document, 'them', '#112454');
+  assert.deepEqual(M.teamColors(document), {us: {color: '#f4f4f4', from: 'stats'}, them: {color: '#112454', from: 'you'}});
+  assert.throws(() => M.setTeamColor(document, 'ref', '#000000'), /Unknown side/);
+  assert.throws(() => M.setTeamColor(document, 'us', 'white'), /Invalid colour/);
+  const data = M.toExport(document, '');
+  assert.deepEqual(data.teams, {us: {color: '#f4f4f4', from: 'stats'}, them: {color: '#112454', from: 'you'}});
+  assert.deepEqual(M.teamColors(M.fromExport(JSON.parse(JSON.stringify(data)))), M.teamColors(document));
+  assert.deepEqual(M.teamColors(M.setTeamColor(document, 'us', null)).us, {color: null, from: null});
+});
+
+test('the panorama is remembered by name, size and length, and can be forgotten', () => {
+  let document = M.setPanorama(blank(), {name: 'game panorama.mp4', size: 999, duration_s: 3600.5, extra: 'x'});
+  assert.deepEqual(document.panorama, {name: 'game panorama.mp4', size: 999, duration_s: 3600.5});
+  assert.deepEqual(M.fromExport(JSON.parse(JSON.stringify(M.toExport(document, '')))).panorama, document.panorama);
+  assert.equal(M.setPanorama(document, null).panorama, null);
+  assert.throws(() => M.setPanorama(document, {size: 1}), /needs a name/);
+});
+
+test('documents saved before colours and panoramas still load', () => {
+  const old = M.toExport(blank(), '');
+  delete old.teams;
+  delete old.panorama;
+  const document = M.fromExport(old);
+  assert.deepEqual(M.teamColors(document).us, {color: null, from: null});
+  assert.equal(document.panorama, null);
+  const stored = {...blank()};
+  delete stored.teams;
+  assert.deepEqual(M.teamColors(stored).them, {color: null, from: null});
+});

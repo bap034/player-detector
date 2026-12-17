@@ -3,9 +3,25 @@
 Tools for finding players in ultimate frisbee footage, in the browser. **The video never leaves your
 computer**: it is opened as a local file and read in place. Nothing is uploaded, and no footage is stored.
 
+## Setup
+
+The page opens with **Set up a game** (the **Setup** button brings it back). Each step ticks when it's done:
+
+1. **Game video** (required): the video you watch, mark and cut clips from (Veo's follow-cam, or any MP4).
+2. **Stats** (recommended): the stats website's export for the game. See Step 2.
+3. **Points** (optional): existing point timestamps, a file from Export JSON. See Step 1.
+4. **Panorama** (optional): Veo's panorama of the same game, which should be the same length as the game
+   video (the page checks it). It is for finding players on the field, which comes next; for now it is only
+   checked and remembered (by name, size and length) so the page can ask for it again.
+5. **Team colours**: each team's jersey colour, to tell the teams' players apart. The stats' scoreboard
+   colours fill in until you pick your own (yours are never replaced).
+
+Files can also be dropped on the page. Videos and the stats export are read on this computer only; the points,
+colours and the panorama's name are saved in this browser with the points.
+
 ## Step 1: mark the points
 
-Open the page, drop in a game video (or use *Open video…*), and mark each point:
+Once the game video is open, mark each point:
 
 | Key | Action |
 | --- | --- |
@@ -31,7 +47,7 @@ Click a point's start or end time in the list to jump to it; click elsewhere on 
 Marks autosave in the browser (localStorage, keyed by file name and size), so reopening the same file
 resumes. **Export JSON** to keep or share them.
 
-**Import points…** loads a JSON export back. The export names the video it was marked on (name, size and
+**Import points…** (in Setup) loads a JSON export back. The export names the video it was marked on (name, size and
 length), since the video itself is never saved:
 
 - Imported before any video is open, the points are held and listed, and the page says which file to open.
@@ -99,7 +115,7 @@ from this; that needs a different signal (planned: players standing still on the
 
 ## Step 2: load the stats
 
-**Load stats…** reads a stats export and labels each marked point with what the stats recorded: our line
+**Load stats…** (in Setup) reads a stats export and labels each marked point with what the stats recorded: our line
 (and theirs, where recorded), whether we started on O or D, the score going in and who scored. Like the
 video, the export is **your file, read on this computer**: the page keeps the one game it needs in memory,
 saves none of it, and forgets it when you leave or press ✕ in the Stats box. Nothing from it is uploaded or
@@ -187,6 +203,9 @@ follow-cam video: the panorama for finding players, the follow-cam for watching 
 ```
 
 - `*_s` are seconds on the video file's own clock, to the millisecond. `end_s` is `null` for an open point.
+- `teams`: `{us: {color, from}, them: {color, from}}`, each `color` `#rrggbb` or `null`, `from` `stats` (the
+  scoreboard's colour) or `you`. `panorama`: `{name, size, duration_s}` of the panorama video, or `null`.
+  Importing a file without them keeps the ones this browser has.
 - `end_estimated` is `true` when the end is only the next pull (from a suggestion), not a marked goal.
 - `*_ref_s` add the **clock offset**. For a clip trimmed from a longer recording, set the offset to the
   source time of the clip's first frame, and the `*_ref_s` times land on the source recording's clock. This

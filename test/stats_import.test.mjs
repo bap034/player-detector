@@ -24,6 +24,7 @@ function library() {
     teams: [{id: 'team-us', name: 'Home Team', players: ours}],
     games: [
       {id: 'g1', date: '2026-01-10T12:00:00', tournament: 'Winter Cup', teamId: 'team-us', opponent: 'Visitors', opponents: theirs,
+        scoreboard: {us: {color: '#F4F4F4', source: 'auto'}, them: {color: 'navy', source: 'auto'}},
         events: [
           ...point({ts: '0:00', starting: 'D', winner: 'them', how: 'pass'}),
           ...point({ts: '2:39', starting: 'O', winner: 'us', how: 'end', from: 2}),
@@ -158,4 +159,10 @@ test('each point lists its moments in stats order, with ids', () => {
   assert.equal(later[2].events.at(-1).text, 'Goal');   // an unattributed goal
   assert.ok(later.every(p => p.events.every(e => typeof e.id === 'string')));
   assert.equal(later[0].events[0].id, 'g1#1');   // no id in the file: its place in the game
+});
+
+test('a game carries its scoreboard jersey colours, when they are #rrggbb', () => {
+  const stats = S.readStats(library());
+  assert.deepEqual(S.findGame(stats, 'g1').colors, {us: '#f4f4f4', them: null});
+  assert.deepEqual(S.findGame(stats, 'g2').colors, {us: null, them: null});
 });

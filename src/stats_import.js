@@ -113,8 +113,12 @@ function libraryGame(data, game) {
     id: game.id, date: game.date ?? null, tournament: game.tournament || null,
     us: teamName(data, game.teamId), opponent: game.opponent ?? null, videoLink: game.videoLink || null,
     timeSource: source, points,
+    // The scoreboard's jersey colours ('#rrggbb' or null).
+    colors: {us: hexColor(game.scoreboard?.us?.color), them: hexColor(game.scoreboard?.them?.color)},
   };
 }
+
+const hexColor = value => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null);
 
 const OUTCOMES = {goal: 'goal', throwaway: 'throwaway', drop: 'drop', stall: 'stall'};
 

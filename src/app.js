@@ -31,13 +31,17 @@ let reviewing = false;                 // points only: playback skips the time b
 let pendingImport = null;   // points imported before their video was opened
 let stats = null;           // a loaded stats export, read into plain games: in memory only, never saved
 let statsGameId = null;     // the game in it that this video shows
+let panoramaFile = null;   // the panorama video's File (in memory only, like the game video)
 let momentTarget = null;    // the stats event m marks next (its id), or null for the point's first unmarked
 
 // ---- status ----
 
 function say(text, {error = false} = {}) {
-  $('status').textContent = text;
-  $('status').classList.toggle('error', error);
+  // The setup dialog covers the page's status line, so it has its own.
+  for (const id of ['status', 'setup-status']) {
+    $(id).textContent = text;
+    $(id).classList.toggle('error', error);
+  }
 }
 
 function attempt(action) {
@@ -125,7 +129,7 @@ function openVideo(file) {
     renderImportHint();
     if (imported && confirmVideo(imported.video, videoInfo, 'Use the imported points for it anyway?')) {
       if (restored?.points.length) undoStack.push(fromBrowser);   // z brings back what this browser had saved
-      doc = {...imported, video: videoInfo};
+      doc = keepSetup({...imported, video: videoInfo}, fromBrowser);
       save();
       message = `Imported ${doc.points.length} point(s) for ${file.name}` +
         (restored?.points.length ? ` (replacing ${restored.points.length} saved here; z to undo)` : '');
@@ -133,7 +137,9 @@ function openVideo(file) {
     scan = loadScan();
     refitEnds();   // saved estimates may predate a change in how ends are estimated
     for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-clips', 'suggest', 'review']) $(id).disabled = false;
+    panoramaFile = null;   // a panorama goes with one game video
     render();
+    adoptStatsColors();
     say(message);
   };
   video.onerror = () => {
@@ -569,6 +575,7 @@ async function loadStats(file) {
     const suggested = S.suggestGame(stats, doc.points.map(point => point.start_s));
     statsGameId = suggested ?? S.listGames(stats)[0].id;
     render();
+    adoptStatsColors();
     const game = S.findGame(stats, statsGameId);
     const count = `${stats.games.length} game${stats.games.length === 1 ? '' : 's'}`;
     say(suggested
@@ -577,6 +584,113 @@ async function loadStats(file) {
   } catch (problem) {
     say(`Could not read the stats: ${problem.message}`, {error: true});
   }
+}
+
+// ---- setup ----
+
+/** Each side's scoreboard colour from the stats, where the user hasn't picked one: a default, not an edit. */
+function adoptStatsColors() {
+  const colors = statsLink()?.game.colors;
+  if (!colors || !video.duration) return;
+  let next = doc;
+  for (const side of ['us', 'them']) {
+    const current = M.teamColors(next)[side];
+    if (colors[side] && current.from !== 'you' && current.color !== colors[side]) next = M.setTeamColor(next, side, colors[side], 'stats');
+  }
+  if (next !== doc) {
+    doc = next;
+    save();
+    render();
+  }
+}
+
+/** An imported document, keeping this browser's team colours and panorama where the file has none. */
+function keepSetup(imported, current) {
+  let next = imported;
+  const mine = M.teamColors(current);
+  for (const side of ['us', 'them']) {
+    if (!M.teamColors(next)[side].color && mine[side].color) next = M.setTeamColor(next, side, mine[side].color, mine[side].from);
+  }
+  if (!next.panorama && current.panorama) next = M.setPanorama(next, current.panorama);
+  return next;
+}
+
+function setStep(id, {done = false, warn = false, blocked = false, state = ''}) {
+  const step = $(id);
+  step.classList.toggle('done', done);
+  step.classList.toggle('warn', warn && !done);
+  step.classList.toggle('blocked', blocked);
+  $(`${id}-state`).textContent = state;
+}
+
+function renderSetup() {
+  const open = Boolean(video.duration);
+  setStep('setup-video', {done: open, state: open ? `Open: ${M.describeVideo(doc.video)}` : 'Not open yet.'});
+
+  const link = statsLink();
+  setStep('setup-stats', {done: Boolean(link), state: !link ? 'Not loaded.'
+    : `${S.describeGame(link.game)} · ${link.pairing.pairs.length} of ${link.game.points.length} points paired with yours` +
+      (doc.points.length ? '' : ' (none marked yet)')});
+
+  const count = doc.points.length;
+  setStep('setup-points', {done: count > 0 && !pendingImport, warn: Boolean(pendingImport),
+    state: pendingImport ? `${count} imported: now open the video they were marked on (${M.describeVideo(pendingImport.video)}).`
+      : count ? `${count} point${count === 1 ? '' : 's'} marked, saved in this browser.` : 'None yet.'});
+
+  const remembered = doc.panorama;
+  const match = panoramaFile && remembered && panoramaFile.name === remembered.name && panoramaFile.size === remembered.size;
+  const gap = remembered?.duration_s && video.duration ? Math.abs(remembered.duration_s - video.duration) : 0;
+  setStep('setup-panorama', {done: Boolean(match) && gap <= 1, warn: Boolean(match) && gap > 1, blocked: !open,
+    state: !open ? 'Open the game video first.'
+      : match ? `Open: ${M.describeVideo(remembered)}` + (gap > 1 ? `. Its length differs from the game video's by ${gap.toFixed(1)} s: is it the same game?` : ', same length as the game video.')
+      : remembered ? `Last time: ${M.describeVideo(remembered)}. Open it again to use it.` : 'Not open.'});
+
+  const teams = M.teamColors(doc);
+  const names = {us: link?.game.us ?? 'Us', them: link?.game.opponent ?? 'Them'};
+  for (const side of ['us', 'them']) {
+    const input = $(`color-${side}`);
+    input.disabled = !open;
+    if (document.activeElement !== input) input.value = teams[side].color ?? '#808080';
+    $(`color-${side}-name`).textContent = names[side];
+    $(`color-${side}-from`).textContent = !teams[side].color ? '(not set)' : teams[side].from === 'stats' ? '(from the stats)' : '';
+  }
+  const set = Boolean(teams.us.color && teams.them.color);
+  setStep('setup-colors', {done: set, blocked: !open,
+    state: !open ? 'Open the game video first.' : set ? '' : 'Pick both, or load the stats for their colours.'});
+  $('setup-done').disabled = !open;
+}
+
+function openSetup() {
+  renderSetup();
+  if (!$('setup').open) $('setup').showModal();
+}
+
+/** Opens the panorama to check its length, and remembers it with the points. */
+function openPanorama(file) {
+  if (!file) return;
+  if (!video.duration) return say('Open the game video first', {error: true});
+  const probe = document.createElement('video');
+  const url = URL.createObjectURL(file);
+  probe.preload = 'metadata';
+  probe.onloadedmetadata = () => {
+    URL.revokeObjectURL(url);
+    panoramaFile = file;
+    const info = {name: file.name, size: file.size, duration_s: Math.round(probe.duration * 1000) / 1000};
+    const gap = Math.abs(info.duration_s - video.duration);
+    const same = doc.panorama && doc.panorama.name === info.name && doc.panorama.size === info.size && doc.panorama.duration_s === info.duration_s;
+    const message = `Panorama: ${M.describeVideo(info)}` + (gap > 1 ? ` (its length differs by ${gap.toFixed(1)} s: check it's the same game)` : '');
+    if (same) {
+      render();
+      say(message);
+    } else {
+      commit(M.setPanorama(doc, info), message);
+    }
+  };
+  probe.onerror = () => {
+    URL.revokeObjectURL(url);
+    say(`${file.name} can't be played in this browser`, {error: true});
+  };
+  probe.src = url;
 }
 
 function forgetStats() {
@@ -794,6 +908,7 @@ function render() {
   renderMoments();
   renderList();
   renderClock();
+  renderSetup();
   const offset = doc.clock.offset_s;
   $('offset-summary').textContent = offset ? `(${offset >= 0 ? '+' : ''}${offset} s)` : '';
   if (document.activeElement !== $('offset')) $('offset').value = offset ? String(offset) : '';
@@ -1258,7 +1373,7 @@ $('import-file').addEventListener('change', async event => {
       say('Import cancelled');
       return;
     }
-    commit({...imported, video: doc.video}, `Imported ${imported.points.length} point(s) (z to undo)`);
+    commit(keepSetup({...imported, video: doc.video}, doc), `Imported ${imported.points.length} point(s) (z to undo)`);
   } catch (problem) {
     say(`Import failed: ${problem.message}`, {error: true});
   }
@@ -1288,6 +1403,7 @@ $('stats-file').addEventListener('change', event => {
 $('stats-game').addEventListener('change', event => {
   statsGameId = event.target.value;
   render();
+  adoptStatsColors();
   say(`Stats: ${S.describeGame(S.findGame(stats, statsGameId))}`);
 });
 $('stats-forget').addEventListener('click', forgetStats);
@@ -1296,6 +1412,19 @@ $('mark-pull').addEventListener('click', markPull);
 $('suggest').addEventListener('click', runScan);
 $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
+$('setup-open').addEventListener('click', openSetup);
+$('setup-open-drop').addEventListener('click', openSetup);
+$('setup-done').addEventListener('click', () => $('setup').close());
+$('panorama-file').addEventListener('change', event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  openPanorama(file);
+});
+for (const side of ['us', 'them']) {
+  $(`color-${side}`).addEventListener('change', event => {
+    attempt(() => commit(M.setTeamColor(doc, side, event.target.value, 'you'), `${$(`color-${side}-name`).textContent}'s colour: ${event.target.value}`));
+  });
+}
 $('help-toggle').addEventListener('click', () => $('help').showModal());
 $('review').addEventListener('click', () => setReviewing(!reviewing));
 
@@ -1362,3 +1491,6 @@ window.addEventListener('beforeunload', () => {
 });
 
 render();
+
+// A new visit starts with the setup.
+openSetup();

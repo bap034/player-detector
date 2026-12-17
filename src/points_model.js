@@ -11,6 +11,9 @@
 //   - moments: when stats events happened, [{event_id, time_s}] sorted by time. event_id is the stats
 //     export's own id for the event; what the event was (names, outcome) stays in the stats, so a
 //     document keeps no copy of them.
+//   - teams: each side's jersey colour ({us: {color, from}, them: {color, from}}, color '#rrggbb' or null,
+//     from 'stats' or 'you'), for telling players apart. panorama: the matching panorama video's name, size
+//     and length (or null); like the game video, the file itself is never stored.
 //   - end_estimated: the end is a default (the next pull), not a marked goal. An estimated end gives
 //     way when a point starts or moves into it, and fitEstimatedEnds keeps it at the next pull. Marking
 //     or setting the end makes it a real one.
@@ -36,7 +39,33 @@ export function createDocument({video = null, offsetSeconds = 0, clockNote = ''}
     nextId: 1,
     points: [],
     moments: [],
+    teams: {us: {color: null, from: null}, them: {color: null, from: null}},
+    panorama: null,
   };
+}
+
+const SIDES = ['us', 'them'];
+const teamsOf = document => document.teams ?? {us: {color: null, from: null}, them: {color: null, from: null}};
+
+/** A side's jersey colour ('#rrggbb', or null to clear); from: 'stats' (a default) or 'you'. */
+export function setTeamColor(document, side, color, from = 'you') {
+  if (!SIDES.includes(side)) throw Error(`Unknown side ${JSON.stringify(side)}`);
+  if (color !== null && !/^#[0-9a-f]{6}$/i.test(color)) throw Error(`Invalid colour ${JSON.stringify(color)}`);
+  if (!['stats', 'you'].includes(from)) throw Error(`Invalid colour source ${JSON.stringify(from)}`);
+  const teams = teamsOf(document);
+  return {...document, teams: {...teams, [side]: {color: color && color.toLowerCase(), from: color ? from : null}}};
+}
+
+export function teamColors(document) {
+  const teams = teamsOf(document);
+  return {us: {...teams.us}, them: {...teams.them}};
+}
+
+/** The panorama video that goes with this one ({name, size, duration_s}), or null to forget it. */
+export function setPanorama(document, panorama) {
+  if (panorama === null) return {...document, panorama: null};
+  if (!panorama?.name) throw Error('A panorama needs a name');
+  return {...document, panorama: {name: String(panorama.name), size: panorama.size ?? null, duration_s: panorama.duration_s ?? null}};
 }
 
 function sorted(points) {
@@ -310,6 +339,8 @@ export function toExport(document, exportedAt = new Date().toISOString()) {
       note: point.note,
     })),
     moments: momentsOf(document).map(moment => ({...moment, time_ref_s: round3(moment.time_s + offset)})),
+    teams: teamColors(document),
+    panorama: document.panorama ?? null,
   };
 }
 
@@ -326,5 +357,10 @@ export function fromExport(data) {
     if (point.note) document = setNote(document, id, point.note);
   }
   for (const moment of data.moments ?? []) document = setMoment(document, moment.event_id, moment.time_s);
+  for (const side of SIDES) {
+    const team = data.teams?.[side];
+    if (team?.color) document = setTeamColor(document, side, team.color, team.from === 'stats' ? 'stats' : 'you');
+  }
+  if (data.panorama) document = setPanorama(document, data.panorama);
   return document;
 }

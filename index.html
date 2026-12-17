@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612170358">
+<link rel="stylesheet" href="src/style.css?v=202612170411">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612170358",
-    "./src/clips.js": "./src/clips.js?v=202612170358",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170358",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170358",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170358",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170358",
-    "./src/points_model.js": "./src/points_model.js?v=202612170358",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170358",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612170358",
-    "./src/scanner.js": "./src/scanner.js?v=202612170358",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612170358",
-    "./src/zip.js": "./src/zip.js?v=202612170358"
+    "./src/app.js": "./src/app.js?v=202612170411",
+    "./src/clips.js": "./src/clips.js?v=202612170411",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170411",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170411",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170411",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170411",
+    "./src/points_model.js": "./src/points_model.js?v=202612170411",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170411",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612170411",
+    "./src/scanner.js": "./src/scanner.js?v=202612170411",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612170411",
+    "./src/zip.js": "./src/zip.js?v=202612170411"
   }
 }</script>
 <!-- release:end -->
@@ -27,9 +27,7 @@
 <body>
 <header>
   <h1>Player Detector <span>points</span></h1>
-  <label class="button" id="open-label">Open video…<input type="file" id="video-file" accept="video/*" hidden></label>
-  <label class="button">Import points…<input type="file" id="import-file" accept=".json,application/json" hidden></label>
-  <label class="button" title="A stats export: labels each point with its line, O/D and score. Read on this computer, never stored">Load stats…<input type="file" id="stats-file" accept=".json,application/json" hidden></label>
+  <button id="setup-open" title="The game video, its stats, points, panorama and team colours">Setup</button>
   <button id="export-json" disabled>Export JSON</button>
   <button id="export-clips" disabled title="Cut each point and each marked moment out of the video, on this computer">Export clips…</button>
   <button id="help-toggle" aria-expanded="false">Keys (?)</button>
@@ -38,7 +36,8 @@
 <main>
   <section id="player">
     <div id="drop">
-      <p><strong>Drop a game video here</strong> or use <em>Open video…</em></p>
+      <p><strong>Set up a game to start</strong> <button id="setup-open-drop">Setup…</button></p>
+      <p class="muted">or drop the game video here</p>
       <p id="import-hint" hidden></p>
       <p class="muted">The video stays on this computer. Nothing is uploaded or stored; only your point marks are
         saved in this browser. A stats export you load is read here too, and forgotten when you leave.</p>
@@ -132,6 +131,70 @@
     <tr><td><kbd>z</kbd> / <kbd>⇧Z</kbd></td><td>undo / redo</td></tr>
   </table>
   <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<dialog id="setup">
+  <h2>Set up a game</h2>
+  <p class="muted">Everything stays on this computer: videos and stats are read here, never uploaded or stored.
+    Only your marks and these settings are saved, in this browser. You can also drop files on the page.</p>
+  <ol class="setup-steps">
+    <li id="setup-video">
+      <span class="step-mark" aria-hidden="true">1</span>
+      <div class="step-body">
+        <div class="step-head"><strong>Game video</strong> <span class="tag">required</span></div>
+        <p class="muted">The video you'll watch, mark points on and cut clips from: Veo's follow-cam, or any MP4 of the game.</p>
+        <p class="step-state" id="setup-video-state"></p>
+      </div>
+      <label class="button">Open video…<input type="file" id="video-file" accept="video/*" hidden></label>
+    </li>
+    <li id="setup-stats">
+      <span class="step-mark" aria-hidden="true">2</span>
+      <div class="step-body">
+        <div class="step-head"><strong>Stats</strong> <span class="tag">recommended</span></div>
+        <p class="muted">Upload your stats for the game: the stats website's export. It gives each point its line,
+          O/D and score, and lists the passes and turnovers to mark as moments. Forgotten when you leave.</p>
+        <p class="step-state" id="setup-stats-state"></p>
+      </div>
+      <label class="button">Load stats…<input type="file" id="stats-file" accept=".json,application/json" hidden></label>
+    </li>
+    <li id="setup-points">
+      <span class="step-mark" aria-hidden="true">3</span>
+      <div class="step-body">
+        <div class="step-head"><strong>Points</strong> <span class="tag">optional</span></div>
+        <p class="muted">Have existing point timestamps? Import them here (a file from Export JSON). Otherwise mark
+          them as you watch, or let the page suggest the pulls.</p>
+        <p class="step-state" id="setup-points-state"></p>
+      </div>
+      <label class="button">Import points…<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+    </li>
+    <li id="setup-panorama">
+      <span class="step-mark" aria-hidden="true">4</span>
+      <div class="step-body">
+        <div class="step-head"><strong>Panorama</strong> <span class="tag">optional</span></div>
+        <p class="muted">Veo's panorama of the same game (the whole field, same length as the game video). It will be
+          used to find each player on the field; that part is coming next.</p>
+        <p class="step-state" id="setup-panorama-state"></p>
+      </div>
+      <label class="button" id="panorama-label">Open panorama…<input type="file" id="panorama-file" accept="video/*" hidden></label>
+    </li>
+    <li id="setup-colors">
+      <span class="step-mark" aria-hidden="true">5</span>
+      <div class="step-body">
+        <div class="step-head"><strong>Team colours</strong></div>
+        <p class="muted">Each team's jersey colour, to tell the teams' players apart. The stats' scoreboard colours
+          are used until you pick your own.</p>
+        <div class="team-colors">
+          <label><input type="color" id="color-us"> <span id="color-us-name">Us</span> <span id="color-us-from" class="muted"></span></label>
+          <label><input type="color" id="color-them"> <span id="color-them-name">Them</span> <span id="color-them-from" class="muted"></span></label>
+        </div>
+        <p class="step-state" id="setup-colors-state"></p>
+      </div>
+    </li>
+  </ol>
+  <div class="setup-actions">
+    <p id="setup-status" role="status"></p>
+    <button id="setup-done" class="primary">Start</button>
+  </div>
 </dialog>
 
 <dialog id="clips-dialog">
