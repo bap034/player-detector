@@ -5,19 +5,23 @@ computer**: it is opened as a local file and read in place. Nothing is uploaded,
 
 ## Setup
 
-The page opens with **Set up a game** (the **Setup** button brings it back). Each step ticks when it's done:
+The page opens with **Set up a game** (the **Setup** button brings it back). Drop each file on its box, or use
+its upload button. A box turns green once it's done (amber when it needs something); the points inside the video step just get a green checkmark:
 
 1. **Game video** (required): the video you watch, mark and cut clips from (Veo's follow-cam, or any MP4).
+   - **Points** (optional), inside it: existing point timestamps, a file from Export JSON (see Step 1). The
+     page keeps your marks for each video in this browser, so reopening a video restores its points (the box
+     says so, with when they were saved).
 2. **Stats** (recommended): the stats website's export for the game. See Step 2.
-3. **Points** (optional): existing point timestamps, a file from Export JSON. See Step 1.
-4. **Panorama** (optional): Veo's panorama of the same game, which should be the same length as the game
+3. **Panorama** (optional): Veo's panorama of the same game, which should be the same length as the game
    video (the page checks it). It is for finding players on the field, which comes next; for now it is only
    checked and remembered (by name, size and length) so the page can ask for it again.
-5. **Team colours**: each team's jersey colour, to tell the teams' players apart. The stats' scoreboard
-   colours fill in until you pick your own (yours are never replaced).
+4. **Team colours**: each team's jersey colour, to tell the teams' players apart. Click a swatch for a
+   palette: the stats' colours for that team (its scoreboard colour and its jerseys), common jersey colours,
+   and a hex entry. The scoreboard colours fill in until you pick your own (yours are never replaced).
 
-Files can also be dropped on the page. Videos and the stats export are read on this computer only; the points,
-colours and the panorama's name are saved in this browser with the points.
+Videos and the stats export are read on this computer only; the points, colours and the panorama's name are
+saved in this browser with the points.
 
 ## Step 1: mark the points
 

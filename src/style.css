@@ -27,26 +27,57 @@ main { flex: 1; display: flex; min-height: 0; }
 #drop.over { border-color: var(--accent); }
 
 /* setup */
-#setup { max-width: 640px; width: calc(100vw - 40px); }
+#setup { max-width: 660px; width: calc(100vw - 40px); --valid: #3fb27f; --warn: #d9a33a; }
 #setup h2 { margin-top: 0; }
 .setup-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.setup-steps li { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.setup-steps > li { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px;
+  padding: 10px 12px; transition: border-color .15s, box-shadow .15s, background .15s; }
 .setup-steps .step-mark { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
   font-size: 13px; font-weight: 600; border: 1px solid #3a4352; color: var(--muted); }
-.setup-steps li.done .step-mark { background: var(--point); border-color: transparent; color: #fff; font-size: 0; }
-.setup-steps li.done .step-mark::after { content: '✓'; font-size: 14px; }
-.setup-steps li.warn .step-mark { border-color: var(--open); color: var(--open); }
 .setup-steps .step-body { flex: 1; min-width: 0; }
+.setup-steps .step-row, .setup-steps .sub-step { display: flex; gap: 12px; align-items: center; }
+.setup-steps .step-text { flex: 1; min-width: 0; }
 .setup-steps .step-head { display: flex; gap: 8px; align-items: baseline; }
-.setup-steps .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; }
 .setup-steps p { margin: 4px 0 0; font-size: 13px; }
 .setup-steps .step-state { color: var(--text); }
-.setup-steps li.warn .step-state { color: var(--open); }
-.setup-steps li > .button, .setup-steps li > button { flex: none; align-self: center; }
-.setup-steps li.blocked > .button { opacity: .45; pointer-events: none; }
-.team-colors { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 6px; font-size: 13px; }
-.team-colors label { display: flex; gap: 6px; align-items: center; }
-.team-colors input[type="color"] { width: 34px; height: 24px; padding: 0; border: 1px solid #3a4352; border-radius: 4px; background: none; }
+.setup-steps .button, .setup-steps button { flex: none; }
+.sub-step { margin-top: 10px; padding: 8px 10px; border: 1px solid #232a34; border-radius: 6px;
+  transition: border-color .15s, box-shadow .15s, background .15s; }
+/* tags */
+.tag { font-size: 11px; border: 1px solid; border-radius: 9px; padding: 0 7px; font-weight: 500; }
+.tag.required { color: #f0a35e; border-color: #7a4f2a; background: #2b2018; }
+.tag.recommended { color: #79b0ff; border-color: #2c4a78; background: #172235; }
+.tag.optional { color: var(--muted); border-color: #3a4352; }
+/* done, attention, waiting */
+.setup-steps > li.done { border-color: var(--valid); box-shadow: inset 3px 0 var(--valid); }
+.setup-steps > li.done > .step-mark { border-color: var(--valid); color: var(--valid); }
+.setup-steps > li.warn { border-color: var(--warn); box-shadow: inset 3px 0 var(--warn); }
+/* the points sub-step stays quiet: only its checkmark colours in */
+.sub-check { width: 14px; height: 14px; align-self: center; fill: none; stroke: #4a5363; stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round; transition: stroke .15s; }
+.sub-step.done .sub-check { stroke: var(--valid); }
+.sub-step.warn .sub-check { stroke: var(--warn); }
+.setup-steps > li.warn > .step-mark { border-color: var(--warn); color: var(--warn); }
+.setup-steps li.warn > .step-body .step-state, .sub-step.warn .step-state { color: var(--warn); }
+.setup-steps li.blocked .button { opacity: .45; pointer-events: none; }
+/* a file dragged over a step */
+.setup-steps > li.drag, .sub-step.drag { border-style: dashed; border-color: var(--accent); background: #172235; box-shadow: none; }
+/* team colours */
+.team-colors { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+.team-color { display: flex; gap: 8px; align-items: center; }
+.swatch { width: 34px; height: 24px; padding: 0; border: 1px solid #5a6475; border-radius: 5px; cursor: pointer; }
+.swatch.unset { background: repeating-linear-gradient(45deg, #2a313c 0 4px, #1d232c 4px 8px) !important; }
+.swatch:disabled { cursor: default; }
+#palette { position: fixed; z-index: 2; width: 232px; background: #1d232c; border: 1px solid #3a4352; border-radius: 8px;
+  padding: 8px 10px 10px; box-shadow: 0 8px 24px #0008; }
+#palette p { margin: 4px 0; font-size: 12px; }
+.palette-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 6px; }
+.palette-grid button { aspect-ratio: 1; width: 100%; padding: 0; border: 1px solid #5a6475; border-radius: 5px; cursor: pointer; }
+.palette-grid button:hover, .palette-grid button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.palette-grid button.current { outline: 2px solid var(--text); outline-offset: 1px; }
+.palette-hex { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.palette-hex input { flex: 1; font-family: ui-monospace, monospace; }
+.palette-hex input.invalid { border-color: var(--error); }
 .setup-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; }
 #setup-status { flex: 1; margin: 0; font-size: 13px; color: var(--muted); }
 #setup-status.error { color: var(--error); }
@@ -184,3 +215,10 @@ dialog td { padding: 3px 10px 3px 0; }
 #clips-dialog .clips-pick li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 13px; }
 #clips-dialog .clips-pick li label { display: flex; gap: 6px; align-items: baseline; cursor: pointer; }
 #clips-dialog .clips-pick li .muted { white-space: nowrap; }
+
+/* icon buttons (the setup's open/import/load) */
+.button.icon { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; }
+.button.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.sub-step .button.icon { width: 32px; height: 32px; }
+.sub-step .button.icon svg { width: 16px; height: 16px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

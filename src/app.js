@@ -31,6 +31,8 @@ let reviewing = false;                 // points only: playback skips the time b
 let pendingImport = null;   // points imported before their video was opened
 let stats = null;           // a loaded stats export, read into plain games: in memory only, never saved
 let statsGameId = null;     // the game in it that this video shows
+let pointsFrom = null;     // where the open video's points came from: {kind: 'browser', savedAt} or {kind: 'import', name}
+let importedName = null;   // the file name of points imported before their video was opened
 let panoramaFile = null;   // the panorama video's File (in memory only, like the game video)
 let momentTarget = null;    // the stats event m marks next (its id), or null for the point's first unmarked
 
@@ -125,11 +127,17 @@ function openVideo(file) {
     selectedId = null;
     let message = restored ? `Restored ${fromBrowser.points.length} saved point(s) for ${file.name}` : `Loaded ${file.name} (${M.formatTime(video.duration)})`;
     doc = fromBrowser;
+    let savedAt = null;
+    try {
+      savedAt = JSON.parse(saved)?.exportedAt ?? null;
+    } catch { /* no date */ }
+    pointsFrom = restored?.points.length ? {kind: 'browser', savedAt} : null;
     pendingImport = null;
     renderImportHint();
     if (imported && confirmVideo(imported.video, videoInfo, 'Use the imported points for it anyway?')) {
       if (restored?.points.length) undoStack.push(fromBrowser);   // z brings back what this browser had saved
       doc = keepSetup({...imported, video: videoInfo}, fromBrowser);
+      pointsFrom = {kind: 'import', name: importedName};
       save();
       message = `Imported ${doc.points.length} point(s) for ${file.name}` +
         (restored?.points.length ? ` (replacing ${restored.points.length} saved here; z to undo)` : '');
@@ -623,19 +631,29 @@ function setStep(id, {done = false, warn = false, blocked = false, state = ''}) 
   $(`${id}-state`).textContent = state;
 }
 
+/** What the points sub-step says: how many, and where they came from. */
+function pointsState() {
+  const count = doc.points.length;
+  const points = `${count} point${count === 1 ? '' : 's'}`;
+  if (pendingImport) return `${points} from ${importedName ?? 'a file'}: now open ${pendingImport.video?.name ?? 'their video'}.`;
+  if (!video.duration || !count) return 'Have existing point timestamps? Import them here (from Export JSON).';
+  if (pointsFrom?.kind === 'import') return `${points}, from ${pointsFrom.name ?? 'a file'}.`;
+  if (pointsFrom?.kind === 'browser') {
+    const when = pointsFrom.savedAt ? new Date(pointsFrom.savedAt).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : null;
+    return `${points}, restored from this browser${when ? ` (saved ${when})` : ''}.`;
+  }
+  return `${points} marked.`;
+}
+
 function renderSetup() {
   const open = Boolean(video.duration);
-  setStep('setup-video', {done: open, state: open ? `Open: ${M.describeVideo(doc.video)}` : 'Not open yet.'});
+  setStep('setup-video', {done: open, state: open ? `Open: ${M.describeVideo(doc.video)}` : ''});
+  setStep('setup-points', {done: open && doc.points.length > 0, warn: Boolean(pendingImport), state: pointsState()});
 
   const link = statsLink();
-  setStep('setup-stats', {done: Boolean(link), state: !link ? 'Not loaded.'
+  setStep('setup-stats', {done: Boolean(link), state: !link ? ''
     : `${S.describeGame(link.game)} · ${link.pairing.pairs.length} of ${link.game.points.length} points paired with yours` +
       (doc.points.length ? '' : ' (none marked yet)')});
-
-  const count = doc.points.length;
-  setStep('setup-points', {done: count > 0 && !pendingImport, warn: Boolean(pendingImport),
-    state: pendingImport ? `${count} imported: now open the video they were marked on (${M.describeVideo(pendingImport.video)}).`
-      : count ? `${count} point${count === 1 ? '' : 's'} marked, saved in this browser.` : 'None yet.'});
 
   const remembered = doc.panorama;
   const match = panoramaFile && remembered && panoramaFile.name === remembered.name && panoramaFile.size === remembered.size;
@@ -643,14 +661,16 @@ function renderSetup() {
   setStep('setup-panorama', {done: Boolean(match) && gap <= 1, warn: Boolean(match) && gap > 1, blocked: !open,
     state: !open ? 'Open the game video first.'
       : match ? `Open: ${M.describeVideo(remembered)}` + (gap > 1 ? `. Its length differs from the game video's by ${gap.toFixed(1)} s: is it the same game?` : ', same length as the game video.')
-      : remembered ? `Last time: ${M.describeVideo(remembered)}. Open it again to use it.` : 'Not open.'});
+      : remembered ? `Last time: ${M.describeVideo(remembered)}. Open it again to use it.` : ''});
 
   const teams = M.teamColors(doc);
-  const names = {us: link?.game.us ?? 'Us', them: link?.game.opponent ?? 'Them'};
+  const names = teamNames();
   for (const side of ['us', 'them']) {
-    const input = $(`color-${side}`);
-    input.disabled = !open;
-    if (document.activeElement !== input) input.value = teams[side].color ?? '#808080';
+    const swatch = $(`color-${side}`);
+    swatch.disabled = !open;
+    swatch.style.background = teams[side].color ?? '';
+    swatch.classList.toggle('unset', !teams[side].color);
+    swatch.setAttribute('aria-label', `${names[side]}'s colour: ${teams[side].color ?? 'not set'}`);
     $(`color-${side}-name`).textContent = names[side];
     $(`color-${side}-from`).textContent = !teams[side].color ? '(not set)' : teams[side].from === 'stats' ? '(from the stats)' : '';
   }
@@ -658,6 +678,124 @@ function renderSetup() {
   setStep('setup-colors', {done: set, blocked: !open,
     state: !open ? 'Open the game video first.' : set ? '' : 'Pick both, or load the stats for their colours.'});
   $('setup-done').disabled = !open;
+}
+
+function teamNames() {
+  const link = statsLink();
+  return {us: link?.game.us ?? 'Us', them: link?.game.opponent ?? 'Them'};
+}
+
+// ---- colour palette ----
+
+const COMMON_COLORS = [
+  ['White', '#ffffff'], ['Black', '#151515'], ['Grey', '#8a8f98'], ['Navy', '#1b2a4a'], ['Royal blue', '#2350c8'], ['Light blue', '#6fb3e8'],
+  ['Teal', '#138a8a'], ['Green', '#2e8b3e'], ['Dark green', '#1e4d2b'], ['Lime', '#9acd32'], ['Yellow', '#f2d024'], ['Gold', '#c9a227'],
+  ['Orange', '#f07f1a'], ['Red', '#d22b2b'], ['Maroon', '#7a1f2b'], ['Pink', '#e86aa6'], ['Purple', '#6a3fa0'], ['Brown', '#6b4a2b'],
+];
+let paletteSide = null;   // the side whose colour the palette is picking, while it's open
+
+function colorButton(name, color) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.style.background = color;
+  button.title = `${name} ${color}`;
+  button.setAttribute('aria-label', `${name} ${color}`);
+  button.dataset.color = color;
+  return button;
+}
+
+function openPalette(side) {
+  const palette = $('palette');
+  paletteSide = side;
+  const current = M.teamColors(doc)[side].color;
+  const game = statsLink()?.game;
+  const names = teamNames();
+  // The stats' colours for this team first: its scoreboard colour and its jerseys.
+  const suggested = [];
+  if (game?.colors[side]) suggested.push(['Scoreboard', game.colors[side]]);
+  for (const jersey of game?.jerseys?.[side] ?? []) {
+    if (!suggested.some(([, color]) => color === jersey.color)) suggested.push([`${jersey.name} jersey`, jersey.color]);
+  }
+  $('palette-suggested').hidden = !suggested.length;
+  $('palette-suggested').querySelector('p').textContent = `From the stats (${names[side]})`;
+  $('palette-stats').replaceChildren(...suggested.map(([name, color]) => colorButton(name, color)));
+  $('palette-common').replaceChildren(...COMMON_COLORS.map(([name, color]) => colorButton(name, color)));
+  for (const button of palette.querySelectorAll('.palette-grid button')) button.classList.toggle('current', button.dataset.color === current);
+  $('palette-hex').value = current ?? '';
+  $('palette-hex').classList.remove('invalid');
+  // Below the swatch, or above it when the window has no room below (fixed, so the dialog's edge can't cut it).
+  const swatch = $(`color-${side}`).getBoundingClientRect();
+  palette.hidden = false;
+  const below = swatch.bottom + 6 + palette.offsetHeight <= window.innerHeight - 8;
+  palette.style.left = `${Math.max(8, Math.min(swatch.left, window.innerWidth - palette.offsetWidth - 8))}px`;
+  palette.style.top = `${below ? swatch.bottom + 6 : Math.max(8, swatch.top - 6 - palette.offsetHeight)}px`;
+  palette.querySelector('.palette-grid button.current, .palette-grid button')?.focus();
+}
+
+function closePalette() {
+  if (!paletteSide) return;
+  const side = paletteSide;
+  paletteSide = null;
+  $('palette').hidden = true;
+  $(`color-${side}`).focus();
+}
+
+function pickColor(color) {
+  const side = paletteSide;
+  closePalette();
+  if (color === M.teamColors(doc)[side].color) return;
+  attempt(() => commit(M.setTeamColor(doc, side, color, 'you'), `${teamNames()[side]}'s colour: ${color}`));
+}
+
+/** '#abc', 'abc', '#aabbcc' or 'aabbcc' as '#aabbcc', or null. */
+function parseHex(text) {
+  const hex = text.trim().replace(/^#/, '').toLowerCase();
+  if (/^[0-9a-f]{3}$/.test(hex)) return `#${[...hex].map(digit => digit + digit).join('')}`;
+  return /^[0-9a-f]{6}$/.test(hex) ? `#${hex}` : null;
+}
+
+// ---- dropping a file on a setup step ----
+
+const isVideo = file => file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name);
+const isJson = file => file.type === 'application/json' || /\.json$/i.test(file.name);
+
+/** Hands a file to an input as if it had been picked there. */
+function feed(inputId, file) {
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  $(inputId).files = transfer.files;
+  $(inputId).dispatchEvent(new Event('change'));
+}
+
+const STEP_FILES = {
+  video: {accepts: isVideo, input: 'video-file', wrong: 'The game video step takes a video file'},
+  points: {accepts: isJson, input: 'import-file', wrong: 'Points come from a JSON file (from Export JSON)'},
+  stats: {accepts: isJson, input: 'stats-file', wrong: 'The stats come as a JSON file (the stats website\'s export)'},
+  panorama: {accepts: isVideo, input: 'panorama-file', wrong: 'The panorama step takes a video file'},
+};
+
+for (const box of document.querySelectorAll('#setup [data-drop]')) {
+  const step = STEP_FILES[box.dataset.drop];
+  box.addEventListener('dragover', event => {
+    event.preventDefault();
+    event.stopPropagation();   // the innermost box (points, inside the video step) takes it
+    for (const other of document.querySelectorAll('#setup .drag')) if (other !== box) other.classList.remove('drag');
+    box.classList.add('drag');
+  });
+  box.addEventListener('dragleave', event => {
+    if (!box.contains(event.relatedTarget)) box.classList.remove('drag');
+  });
+  box.addEventListener('drop', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    box.classList.remove('drag');
+    $('drop').classList.remove('over');
+    const files = [...event.dataTransfer.files];
+    const file = files.find(step.accepts);
+    if (!file) return say(files.length ? step.wrong : 'Drop a file here', {error: true});
+    if (box.classList.contains('blocked')) return say('Open the game video first', {error: true});
+    feed(step.input, file);
+  });
 }
 
 function openSetup() {
@@ -1362,6 +1500,7 @@ $('import-file').addEventListener('change', async event => {
     if (!video.duration) {
       // No video yet: hold the points, show them, and say which file to open.
       pendingImport = imported;
+      importedName = file.name;
       doc = imported;
       selectedId = null;
       renderImportHint();
@@ -1373,6 +1512,7 @@ $('import-file').addEventListener('change', async event => {
       say('Import cancelled');
       return;
     }
+    pointsFrom = {kind: 'import', name: file.name};
     commit(keepSetup({...imported, video: doc.video}, doc), `Imported ${imported.points.length} point(s) (z to undo)`);
   } catch (problem) {
     say(`Import failed: ${problem.message}`, {error: true});
@@ -1421,10 +1561,49 @@ $('panorama-file').addEventListener('change', event => {
   openPanorama(file);
 });
 for (const side of ['us', 'them']) {
-  $(`color-${side}`).addEventListener('change', event => {
-    attempt(() => commit(M.setTeamColor(doc, side, event.target.value, 'you'), `${$(`color-${side}-name`).textContent}'s colour: ${event.target.value}`));
+  $(`color-${side}`).addEventListener('click', event => {
+    event.stopPropagation();
+    if (paletteSide === side) closePalette();
+    else openPalette(side);
   });
 }
+$('palette').addEventListener('click', event => {
+  event.stopPropagation();
+  const choice = event.target.closest('.palette-grid button');
+  if (choice) pickColor(choice.dataset.color);
+});
+$('palette-hex').addEventListener('input', event => {
+  const color = parseHex(event.target.value);
+  event.target.classList.toggle('invalid', Boolean(event.target.value.trim()) && !color);
+  if (color && paletteSide) $(`color-${paletteSide}`).style.background = color;   // a preview until it's taken
+});
+$('palette-hex').addEventListener('keydown', event => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  const color = parseHex(event.target.value);
+  if (color) pickColor(color);
+  else event.target.classList.add('invalid');
+});
+$('setup').addEventListener('click', () => {
+  if (paletteSide) {
+    closePalette();
+    renderSetup();   // drops a hex preview that wasn't taken
+  }
+});
+$('setup').addEventListener('scroll', () => {
+  if (paletteSide) {
+    closePalette();
+    renderSetup();
+  }
+});
+$('setup').addEventListener('cancel', event => {
+  // Escape closes the palette first, then the setup.
+  if (paletteSide) {
+    event.preventDefault();
+    closePalette();
+    renderSetup();
+  }
+});
 $('help-toggle').addEventListener('click', () => $('help').showModal());
 $('review').addEventListener('click', () => setReviewing(!reviewing));
 

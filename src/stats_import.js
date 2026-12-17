@@ -115,7 +115,14 @@ function libraryGame(data, game) {
     timeSource: source, points,
     // The scoreboard's jersey colours ('#rrggbb' or null).
     colors: {us: hexColor(game.scoreboard?.us?.color), them: hexColor(game.scoreboard?.them?.color)},
+    // Each team's jerseys from its team record ([{name ('dark', 'light', …), color}]), for picking a colour.
+    jerseys: {us: teamJerseys(data, game.teamId), them: teamJerseys(data, game.opponentTeamId)},
   };
+}
+
+function teamJerseys(data, teamId) {
+  const team = (data.teams ?? []).find(candidate => candidate.id === teamId);
+  return Object.entries(team?.jerseys ?? {}).map(([name, color]) => ({name, color: hexColor(color)})).filter(jersey => jersey.color);
 }
 
 const hexColor = value => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null);

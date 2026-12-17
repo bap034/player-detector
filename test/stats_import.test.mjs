@@ -21,7 +21,7 @@ function point({ts, starting, winner, how = 'end', from = 0, veo}) {
 function library() {
   return {
     format: 'righttrousers', version: 1,
-    teams: [{id: 'team-us', name: 'Home Team', players: ours}],
+    teams: [{id: 'team-us', name: 'Home Team', players: ours, jerseys: {dark: '#DA4351', light: '#ffffff', alternate: 'pink'}}],
     games: [
       {id: 'g1', date: '2026-01-10T12:00:00', tournament: 'Winter Cup', teamId: 'team-us', opponent: 'Visitors', opponents: theirs,
         scoreboard: {us: {color: '#F4F4F4', source: 'auto'}, them: {color: 'navy', source: 'auto'}},
@@ -165,4 +165,5 @@ test('a game carries its scoreboard jersey colours, when they are #rrggbb', () =
   const stats = S.readStats(library());
   assert.deepEqual(S.findGame(stats, 'g1').colors, {us: '#f4f4f4', them: null});
   assert.deepEqual(S.findGame(stats, 'g2').colors, {us: null, them: null});
+  assert.deepEqual(S.findGame(stats, 'g1').jerseys, {us: [{name: 'dark', color: '#da4351'}, {name: 'light', color: '#ffffff'}], them: []});
 });
