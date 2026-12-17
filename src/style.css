@@ -96,3 +96,19 @@ dialog td { padding: 3px 10px 3px 0; }
   aside { width: auto; border-left: 0; border-top: 1px solid var(--line); }
   video { min-height: 200px; }
 }
+
+/* stats import */
+#stats-box { margin: 12px 0; }
+.stats-head { display: flex; gap: 6px; align-items: center; }
+.stats-head select { flex: 1; min-width: 0; background: #0f1216; color: var(--text); border: 1px solid #3a4352; border-radius: 4px; padding: 3px 4px; font: inherit; }
+.stats-head button { padding: 2px 7px; font-size: 12px; }
+#stats-summary { margin: 4px 0; font-size: 12px; }
+#stats-points { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; font-variant-numeric: tabular-nums; }
+#stats-points li { display: flex; gap: 8px; padding: 2px 4px 2px 8px; border-bottom: 1px solid #20262f; }
+#stats-points .when { width: 52px; cursor: pointer; }
+#stats-points .when:hover { color: var(--accent); text-decoration: underline; }
+#stats-points .why { flex: 1; color: var(--muted); font-size: 12px; }
+#stats-points li.done { opacity: .55; }
+#points tr:has(+ tr.line) td { border-bottom: none; }
+#points tr.line td { font-size: 12px; color: #b8c2cf; padding: 0 4px 4px 22px; white-space: normal; }
+#points tr.line.current td:first-child { box-shadow: inset 3px 0 var(--accent); color: #b8c2cf; font-weight: 400; }

@@ -96,8 +96,33 @@ grayscale thumbnails, and suggests a pull 3 s before each strong, sustained pan.
 clip, and one false alarm: a long throw mid-point. A fixed camera that never pans will get no suggestions
 from this; that needs a different signal (planned: players standing still on the goal lines).
 
-Planned next: find a chosen player within each point starting from the pull, then cut per-point clips in
-the browser.
+## Step 2: load the stats
+
+**Load stats…** reads a stats export and labels each marked point with what the stats recorded: our line
+(and theirs, where recorded), whether we started on O or D, the score going in and who scored. Like the
+video, the export is **your file, read on this computer**: the page keeps the one game it needs in memory,
+saves none of it, and forgets it when you leave or press ✕ in the Stats box. Nothing from it is uploaded or
+committed anywhere.
+
+- The page picks the game whose point times fit the points you've marked (they are typed by hand in the
+  stats, so a few seconds off). It finds the offset between the two clocks too, so a clip that starts
+  partway into the game still lines up. Pick another game in the Stats box if it chose wrong, or if you
+  load the stats before marking anything.
+- Each point in the list gets a line under it (`D · 1–1 · names…`); hover it for numbers, their line and
+  substitutions. The Stats box lists the game's points: which marked point each one paired with, which are
+  **not marked** yet (click its time to go a few seconds before it, then mark the pull), and which start
+  after this video ends.
+- Pairing goes by time, so a missed or extra point doesn't shift the rest. A game with no point times is
+  paired in order, and the Stats box says so.
+- **Export JSON / CSV** then carry each point's stats (see below), so you choose whether names leave the
+  page.
+
+Read so far: the stats website's library export (`"format": "righttrousers"`, version 1). The stats app's
+own export is expected to carry the same values; it gets its own reader in `src/stats_import.js` once a
+sample is in hand.
+
+Planned next: find each player of the point's line on the field (on Veo's panorama), then cut per-point
+clips in the browser.
 
 ## Export format (`player-detector/points` v1)
 
@@ -122,10 +147,19 @@ the browser.
   is how results line up with other tools that time events against the full game video (for example a
   stats export whose `main_time_s` is on the original Veo clock).
 - CSV has the same columns plus `start` / `end` as `m:ss` text.
+- With stats loaded, the JSON adds a top-level `stats` (`game`, `read_from`, `paired_by`: `time` or
+  `order`, `offset_s`: stats time + offset = video time, and a note that the names came from the loaded
+  export), and each point a `stats` object (`null` if it paired with none): `stats_point`, `starting` (`O` /
+  `D`, ours), `score_before` (`"1-1"`, us first), `scored_by` (`us` / `them`), `line`, `line_numbers`,
+  `opponent_line`, `substitutions`. The CSV adds `stats_point`, `starting`, `score_before`, `scored_by` and
+  `line` (names separated by `; `). Importing such a file brings back the points only; load the stats again
+  for the labels.
 
 ## Code
 
 - `src/points_model.js`: the document model. Pure functions, no DOM, so other tools and node can import it.
+- `src/stats_import.js`: stats exports. A reader per format into one plain shape (games, points, lines),
+  then pairing with the marked points by time. Pure functions, no DOM. Its tests use a small made-up export.
 - `src/pull_detector.js`: camera-pan measurement, pull suggestions and estimated ends. Pure functions, no DOM.
 - `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
   (`src/mp4_demux.js`, pure), decodes every frame with WebCodecs in a worker and analyzes one every 0.1 s.

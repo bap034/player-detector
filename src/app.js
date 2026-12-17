@@ -4,6 +4,7 @@ import * as M from './points_model.js';
 import {suggestPulls, estimateEnd} from './pull_detector.js';
 import {scanVideo} from './scanner.js';
 import {decodeScan} from './decode_scanner.js';
+import * as S from './stats_import.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -24,6 +25,8 @@ const SUGGESTION_MATCH_SECONDS = 10;  // a point starting this close to a sugges
 const MIN_COVERAGE = 0.8;              // below this share of measured seconds, warn that pulls may be missing
 let reviewing = false;                 // points only: playback skips the time between points
 let pendingImport = null;   // points imported before their video was opened
+let stats = null;           // a loaded stats export, read into plain games: in memory only, never saved
+let statsGameId = null;     // the game in it that this video shows
 
 // ---- status ----
 
@@ -527,11 +530,154 @@ function jumpPoint(direction) {
   if (target) select(target.id);
 }
 
+// ---- stats import ----
+
+let linkCache = null;
+/**
+ * The open game in the stats paired with the marked points: {game, pairing, byPoint: Map point id → stats
+ * point, byStats: Map stats index → marked point}, or null without stats.
+ */
+function statsLink() {
+  if (!stats || !statsGameId) return null;
+  if (linkCache?.doc === doc && linkCache.gameId === statsGameId && linkCache.stats === stats) return linkCache.link;
+  const game = S.findGame(stats, statsGameId);
+  const points = doc.points.slice().sort((a, b) => a.start_s - b.start_s);
+  const pairing = S.pairPoints(points.map(point => point.start_s), game.points);
+  const link = {
+    game, pairing,
+    byPoint: new Map(pairing.pairs.map(pair => [points[pair.marked].id, game.points[pair.stats]])),
+    byStats: new Map(pairing.pairs.map(pair => [pair.stats, points[pair.marked]])),
+  };
+  linkCache = {doc, gameId: statsGameId, stats, link};
+  return link;
+}
+
+async function loadStats(file) {
+  try {
+    const loaded = S.readStats(JSON.parse(await file.text()));
+    if (!loaded.games.length) throw Error('it has no games');
+    stats = loaded;
+    const suggested = S.suggestGame(stats, doc.points.map(point => point.start_s));
+    statsGameId = suggested ?? S.listGames(stats)[0].id;
+    render();
+    const game = S.findGame(stats, statsGameId);
+    say(suggested
+      ? `Stats loaded (${stats.games.length} games). This video's points fit ${S.describeGame(game)}`
+      : `Stats loaded (${stats.games.length} games). Pick this video's game in the Stats box`);
+  } catch (problem) {
+    say(`Could not read the stats: ${problem.message}`, {error: true});
+  }
+}
+
+function forgetStats() {
+  stats = null;
+  statsGameId = null;
+  linkCache = null;
+  render();
+  say('Stats forgotten');
+}
+
+function renderStats() {
+  $('stats-box').hidden = !stats;
+  if (!stats) return;
+  const select = $('stats-game');
+  if (select.dataset.for !== stats.format + stats.games.length || select.options.length !== stats.games.length) {
+    select.replaceChildren(...S.listGames(stats).map(game => {
+      const option = document.createElement('option');
+      option.value = game.id;
+      option.textContent = S.describeGame(game) + (game.points.some(point => point.stats_s !== null) ? '' : ' (no point times)');
+      return option;
+    }));
+    select.dataset.for = stats.format + stats.games.length;
+  }
+  select.value = statsGameId;
+  const link = statsLink();
+  const {game, pairing} = link;
+  const paired = pairing.pairs.length;
+  // Stats points that start after the video ends (a clip of part of the game) can't be marked on it.
+  const duration = video.duration || doc.video?.duration_s || null;
+  const offset = pairing.offset_s ?? 0;
+  const afterVideo = index => !pairing.byOrder && duration !== null && game.points[index].stats_s !== null &&
+    game.points[index].stats_s + offset > duration;
+  const unmarked = pairing.unmatchedStats.filter(index => !afterVideo(index));
+  const later = pairing.unmatchedStats.length - unmarked.length;
+  const clock = pairing.byOrder
+    ? 'paired in order: this game has no point times'
+    : pairing.offset_s !== null && Math.abs(pairing.offset_s) >= 1
+      ? `stats times ${pairing.offset_s > 0 ? '+' : '−'}${M.formatTime(Math.abs(pairing.offset_s))} on this video` : '';
+  const missing = [
+    unmarked.length && doc.points.length ? `${unmarked.length} not marked` : '',
+    later ? `${later} after this video ends` : '',
+    pairing.unmatchedMarked.length ? `${pairing.unmatchedMarked.length} marked point(s) not in the stats` : '',
+  ].filter(Boolean);
+  $('stats-summary').textContent = `${game.points.length} points in the stats · ${paired} paired with marked points` +
+    (clock ? ` · ${clock}` : '') + (missing.length ? ` · ${missing.join(' · ')}` : '');
+  const list = $('stats-points');
+  list.replaceChildren();
+  game.points.forEach((statsPoint, index) => {
+    const row = document.createElement('li');
+    const marked = link.byStats.get(index);
+    const late = !marked && afterVideo(index);
+    row.className = marked || late ? 'done' : '';
+    const when = document.createElement('span');
+    when.className = 'when';
+    if (statsPoint.stats_s !== null) {
+      const at = statsPoint.stats_s + offset;
+      when.textContent = M.formatTime(Math.max(0, at));
+      when.title = 'Go to a few seconds before (stats times are typed by hand: look for the pull)';
+      when.addEventListener('click', () => seek(at - 5));
+    } else {
+      when.textContent = '–';
+    }
+    const what = document.createElement('span');
+    what.className = 'why';
+    what.textContent = `#${statsPoint.number} ${statsPoint.starting ?? '?'} ${statsPoint.score.us}–${statsPoint.score.them}` +
+      (marked ? ` · point ${M.pointNumber(doc, marked.id)}` : late ? ' · after this video' : ' · not marked');
+    row.title = statsTooltip(statsPoint, game);
+    row.append(when, what);
+    list.append(row);
+  });
+}
+
+/** The export with each point's line, O/D and score from the stats, when they are loaded. */
+function exportData() {
+  const data = M.toExport(doc);
+  const link = statsLink();
+  if (!link) return data;
+  return {
+    ...data,
+    stats: {
+      game: S.describeGame(link.game),
+      read_from: stats.format,
+      paired_by: link.pairing.byOrder ? 'order' : 'time',
+      offset_s: link.pairing.offset_s,
+      note: 'Each point\'s stats (line names, O/D, score) were copied from the stats export loaded on the page; ' +
+        'the page keeps no copy of that export.',
+    },
+    points: data.points.map(point => ({...point, stats: link.byPoint.has(point.id) ? S.pointLabel(link.byPoint.get(point.id)) : null})),
+  };
+}
+
+function csvExtra() {
+  const link = statsLink();
+  if (!link) return null;
+  return {
+    columns: ['stats_point', 'starting', 'score_before', 'scored_by', 'line'],
+    values: point => {
+      const statsPoint = link.byPoint.get(point.id);
+      if (!statsPoint) return ['', '', '', '', ''];
+      const label = S.pointLabel(statsPoint);
+      return [label.stats_point, label.starting, label.score_before, label.scored_by, label.line.join('; ')];
+    },
+  };
+}
+
 // ---- rendering ----
 
 function render() {
   renderTimeline();
   renderSuggestions();
+  renderStats();
   renderList();
   renderClock();
   const offset = doc.clock.offset_s;
@@ -571,6 +717,7 @@ function renderList() {
   body.replaceChildren();
   $('empty').hidden = doc.points.length > 0;
   const current = pointHere();
+  const link = statsLink();
   doc.points.forEach((point, index) => {
     const row = document.createElement('tr');
     row.className = (point.id === selectedId ? 'selected ' : '') + (current?.id === point.id ? 'current' : '');
@@ -619,7 +766,39 @@ function renderList() {
     row.append(noteCell, deleteCell);
     row.addEventListener('click', () => select(point.id));
     body.append(row);
+    if (link) body.append(lineRow(point, link, row.className));
   });
+}
+
+/** The row under a point with its line, O/D and score from the stats. */
+function lineRow(point, link, className) {
+  const row = document.createElement('tr');
+  row.className = `line ${className}`;
+  const cell = document.createElement('td');
+  cell.colSpan = 6;
+  const statsPoint = link.byPoint.get(point.id);
+  if (!statsPoint) {
+    cell.textContent = 'not in the stats';
+    cell.className = 'muted';
+  } else {
+    const side = statsPoint.starting === 'O' ? 'O' : statsPoint.starting === 'D' ? 'D' : '?';
+    cell.textContent = `${side} · ${statsPoint.score.us}–${statsPoint.score.them} · ${statsPoint.line.map(player => player.name).join(', ')}`;
+    cell.title = statsTooltip(statsPoint, link.game);
+  }
+  row.append(cell);
+  row.addEventListener('click', () => select(point.id));
+  return row;
+}
+
+function statsTooltip(statsPoint, game) {
+  const us = game.us ?? 'Us', them = game.opponent ?? 'Them';
+  const started = statsPoint.starting === 'O' ? 'on offence (receiving)' : statsPoint.starting === 'D' ? 'on defence (pulling)' : '';
+  const scored = statsPoint.scoredBy === 'us' ? `${us} scored` : statsPoint.scoredBy === 'them' ? `${them} scored` : 'no goal recorded';
+  const lines = [`Stats point ${statsPoint.number}: ${us} ${started}, ${statsPoint.score.us}–${statsPoint.score.them} before; ${scored}`,
+    `${us}: ${S.describeLine(statsPoint.line)}`];
+  if (statsPoint.opponentLine.length) lines.push(`${them}: ${S.describeLine(statsPoint.opponentLine)}`);
+  for (const sub of statsPoint.substitutions) lines.push(`Sub (${sub.side === 'us' ? us : them}): ${sub.in.name} for ${sub.out.name}`);
+  return lines.join('\n');
 }
 
 let lastCurrentId;
@@ -701,13 +880,13 @@ function baseName() {
 }
 
 $('export-json').addEventListener('click', () => {
-  download(`${baseName()}-points.json`, JSON.stringify(M.toExport(doc), null, 2) + '\n', 'application/json');
-  say('Exported JSON');
+  download(`${baseName()}-points.json`, JSON.stringify(exportData(), null, 2) + '\n', 'application/json');
+  say(statsLink() ? 'Exported JSON, with each point\'s line from the stats' : 'Exported JSON');
 });
 
 $('export-csv').addEventListener('click', () => {
-  download(`${baseName()}-points.csv`, M.toCsv(doc), 'text/csv');
-  say('Exported CSV');
+  download(`${baseName()}-points.csv`, M.toCsv(doc, csvExtra()), 'text/csv');
+  say(statsLink() ? 'Exported CSV, with each point\'s line from the stats' : 'Exported CSV');
 });
 
 $('import-file').addEventListener('change', async event => {
@@ -752,6 +931,17 @@ $('offset-note').addEventListener('change', () => attempt(() => commit(M.setOffs
 // ---- inputs ----
 
 $('video-file').addEventListener('change', event => openVideo(event.target.files[0]));
+$('stats-file').addEventListener('change', event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (file) loadStats(file);
+});
+$('stats-game').addEventListener('change', event => {
+  statsGameId = event.target.value;
+  render();
+  say(`Stats: ${S.describeGame(S.findGame(stats, statsGameId))}`);
+});
+$('stats-forget').addEventListener('click', forgetStats);
 $('mark-pull').addEventListener('click', markPull);
 $('suggest').addEventListener('click', runScan);
 $('scan-cancel').addEventListener('click', () => scanAbort?.abort());

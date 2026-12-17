@@ -5,17 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612160528">
+<link rel="stylesheet" href="src/style.css?v=202612170151">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612160528",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612160528",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612160528",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612160528",
-    "./src/points_model.js": "./src/points_model.js?v=202612160528",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612160528",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612160528",
-    "./src/scanner.js": "./src/scanner.js?v=202612160528"
+    "./src/app.js": "./src/app.js?v=202612170151",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170151",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170151",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170151",
+    "./src/points_model.js": "./src/points_model.js?v=202612170151",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170151",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612170151",
+    "./src/scanner.js": "./src/scanner.js?v=202612170151",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612170151"
   }
 }</script>
 <!-- release:end -->
@@ -25,6 +26,7 @@
   <h1>Player Detector <span>points</span></h1>
   <label class="button" id="open-label">Open video…<input type="file" id="video-file" accept="video/*" hidden></label>
   <label class="button">Import points…<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+  <label class="button" title="A stats export: labels each point with its line, O/D and score. Read on this computer, never stored">Load stats…<input type="file" id="stats-file" accept=".json,application/json" hidden></label>
   <button id="export-json" disabled>Export JSON</button>
   <button id="export-csv" disabled>Export CSV</button>
   <button id="help-toggle" aria-expanded="false">Keys (?)</button>
@@ -36,7 +38,7 @@
       <p><strong>Drop a game video here</strong> or use <em>Open video…</em></p>
       <p id="import-hint" hidden></p>
       <p class="muted">The video stays on this computer. Nothing is uploaded or stored; only your point marks are
-        saved in this browser.</p>
+        saved in this browser. A stats export you load is read here too, and forgotten when you leave.</p>
     </div>
     <video id="video" hidden playsinline></video>
     <div id="timeline" aria-label="Timeline: click to seek"><div id="playhead"></div></div>
@@ -73,6 +75,15 @@
         swings to follow a pull. You can switch tabs while it runs (Safari goes faster while this tab is visible).
         Suggestions are only hints: check each one.</p>
       <ol id="suggestions"></ol>
+    </section>
+    <section id="stats-box" hidden>
+      <div class="stats-head">
+        <strong>Stats</strong>
+        <select id="stats-game" aria-label="Game in the stats export"></select>
+        <button id="stats-forget" title="Forget the stats export (it is not stored anyway)">✕</button>
+      </div>
+      <p id="stats-summary" class="muted"></p>
+      <ol id="stats-points"></ol>
     </section>
     <details id="clock-box">
       <summary>Clock offset <span id="offset-summary" class="muted"></span></summary>

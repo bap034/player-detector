@@ -290,11 +290,13 @@ function csvField(value) {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function toCsv(document) {
-  const rows = [['number', 'start', 'end', 'start_s', 'end_s', 'duration_s', 'start_ref_s', 'end_ref_s', 'note', 'end_estimated']];
+/** extra: more columns, {columns: [names], values: exportedPoint => [values]} (e.g. a stats import's). */
+export function toCsv(document, extra = null) {
+  const rows = [['number', 'start', 'end', 'start_s', 'end_s', 'duration_s', 'start_ref_s', 'end_ref_s', 'note', 'end_estimated',
+    ...(extra?.columns ?? [])]];
   for (const point of toExport(document, '').points) {
     rows.push([point.number, formatTime(point.start_s), formatTime(point.end_s), point.start_s, point.end_s,
-      point.duration_s, point.start_ref_s, point.end_ref_s, point.note, point.end_estimated]);
+      point.duration_s, point.start_ref_s, point.end_ref_s, point.note, point.end_estimated, ...(extra?.values(point) ?? [])]);
   }
   return rows.map(row => row.map(csvField).join(',')).join('\n') + '\n';
 }

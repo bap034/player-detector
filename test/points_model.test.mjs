@@ -238,3 +238,17 @@ test('an export names its video, so an import can ask for it', () => {
   assert.deepEqual(data.video, {name: 'game.mp4', size: 123, duration_s: 3600});
   assert.deepEqual(M.fromExport(data).video, data.video);
 });
+
+test('CSV takes extra columns, as a stats import adds', () => {
+  const document = M.endPoint(M.startPoint(blank(), 60), 90);
+  const csv = M.toCsv(document, {columns: ['starting', 'line'], values: point => [point.number === 1 ? 'D' : '', 'A; B, C']});
+  const [header, row] = csv.trim().split('\n');
+  assert.ok(header.endsWith(',end_estimated,starting,line'));
+  assert.ok(row.endsWith(',false,D,"A; B, C"'));
+});
+
+test('an export with stats added still imports (the stats fields are ignored)', () => {
+  const exported = M.toExport(M.endPoint(M.startPoint(blank(), 60), 90));
+  const withStats = {...exported, stats: {game: 'x'}, points: exported.points.map(point => ({...point, stats: {line: ['A']}}))};
+  assert.equal(M.fromExport(withStats).points.length, 1);
+});
