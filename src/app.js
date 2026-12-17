@@ -5,6 +5,9 @@ import {suggestPulls, estimateEnd} from './pull_detector.js';
 import {scanVideo} from './scanner.js';
 import {decodeScan} from './decode_scanner.js';
 import * as S from './stats_import.js';
+import {readMovie} from './mp4_demux.js';
+import {planClip, writeClip, clipBytes} from './mp4_clip.js';
+import * as C from './clips.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -128,7 +131,7 @@ function openVideo(file) {
     }
     scan = loadScan();
     refitEnds();   // saved estimates may predate a change in how ends are estimated
-    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv', 'suggest', 'review']) $(id).disabled = false;
+    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-csv', 'export-clips', 'suggest', 'review']) $(id).disabled = false;
     render();
     say(message);
   };
@@ -1020,6 +1023,164 @@ $('export-csv').addEventListener('click', () => {
   download(`${baseName()}-points.csv`, M.toCsv(doc, csvExtra()), 'text/csv');
   say(statsLink() ? 'Exported CSV, with each point\'s line from the stats' : 'Exported CSV');
 });
+
+// ---- clips ----
+
+let movie = null;          // {file, movie (from readMovie) or error}: the open video's sample tables
+let clipsRunning = null;   // an AbortController while clips are being written
+
+/** The open video's tracks, read once per file (only its header: fast even for a long game). */
+async function movieOf(file) {
+  if (movie?.file !== file) {
+    const read = async (offset, length) => new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
+    try {
+      movie = {file, movie: await readMovie(read, file.size)};
+    } catch (problem) {
+      movie = {file, error: problem};
+    }
+  }
+  if (movie.error) throw movie.error;
+  return movie.movie;
+}
+
+function clipSettings() {
+  const seconds = id => Math.max(0, Number($(id).value) || 0);
+  const scope = $('clips-scope').value;
+  return {
+    points: $('clips-points').checked,
+    moments: $('clips-moments').checked,
+    onlyPointId: scope === 'all' ? null : scope,
+    padding: {
+      point: {before: seconds('clips-point-before'), after: seconds('clips-point-after')},
+      moment: {before: seconds('clips-moment-before'), after: seconds('clips-moment-after')},
+    },
+    duration_s: video.duration,
+    describe: eventId => {
+      const found = statsLink()?.events.get(eventId);
+      if (!found) return null;
+      const {event, statsPoint} = found;
+      return {stats_point: statsPoint.number, kind: event.kind, side: event.side, text: event.text,
+        player: event.player, receiver: event.receiver, blocker: event.blocker};
+    },
+  };
+}
+
+const CLIP_SETTINGS_KEY = 'player-detector:clip-settings';
+const CLIP_INPUTS = ['clips-point-before', 'clips-point-after', 'clips-moment-before', 'clips-moment-after'];
+
+function openClipsDialog() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(CLIP_SETTINGS_KEY) ?? '{}');
+    for (const id of CLIP_INPUTS) if (kept[id] !== undefined) $(id).value = kept[id];
+  } catch { /* keep the defaults */ }
+  const scope = $('clips-scope');
+  const sorted = doc.points.slice().sort((a, b) => a.start_s - b.start_s);
+  const focus = doc.points.find(point => point.id === selectedId) ?? pointHere();
+  scope.replaceChildren(new Option(`Every point (${sorted.length})`, 'all'));
+  if (focus) scope.append(new Option(`Only point ${sorted.indexOf(focus) + 1}`, focus.id));
+  scope.value = 'all';
+  $('clips-folder').hidden = !('showDirectoryPicker' in window);
+  $('clips-progress').hidden = true;
+  $('clips-dialog').showModal();
+  renderClipsDialog();
+}
+
+async function renderClipsDialog() {
+  const settings = clipSettings();
+  localStorage.setItem(CLIP_SETTINGS_KEY, JSON.stringify(Object.fromEntries(CLIP_INPUTS.map(id => [id, $(id).value]))));
+  const every = C.planClips(doc, {...settings, points: true, moments: true});
+  $('clips-points-count').textContent = `(${every.clips.filter(clip => clip.kind === 'point').length})`;
+  $('clips-moments-count').textContent = `(${every.clips.filter(clip => clip.kind === 'moment').length}${statsLink() ? '' : ', named without the stats: load them for names'})`;
+  const {clips, skipped} = C.planClips(doc, settings);
+  $('clips-skipped').replaceChildren(...skipped.map(reason => Object.assign(document.createElement('li'), {textContent: `Skipped: ${reason}`})));
+  const ready = clips.length > 0 && !clipsRunning;
+  $('clips-folder').disabled = $('clips-download').disabled = !ready;
+  if (!clips.length) {
+    $('clips-summary').textContent = 'Nothing to cut: mark points (with ends) or moments first.';
+    return;
+  }
+  try {
+    const source = await movieOf(videoFile);
+    const bytes = clips.reduce((sum, clip) => sum + clipBytes(planClip(source, clip.start_s, clip.end_s)), 0);
+    const seconds = clips.reduce((sum, clip) => sum + clip.end_s - clip.start_s, 0);
+    $('clips-summary').textContent = `${clips.length} clip${clips.length === 1 ? '' : 's'} · ${M.formatTime(seconds)} in all · about ${M.formatBytes(bytes)}`;
+  } catch (problem) {
+    $('clips-summary').textContent = `This video can't be cut here: ${problem.message}. Clips need an MP4 (or MOV) with H.264 or H.265 video.`;
+    $('clips-folder').disabled = $('clips-download').disabled = true;
+  }
+}
+
+/** Writes the clips and clips.json through save(name, blob), showing progress. */
+async function exportClips(save) {
+  const settings = clipSettings();
+  const {clips} = C.planClips(doc, settings);
+  const source = await movieOf(videoFile);
+  const progress = $('clips-progress');
+  clipsRunning = new AbortController();
+  progress.hidden = false;
+  progress.max = clips.length + 1;
+  progress.value = 0;
+  $('clips-folder').disabled = $('clips-download').disabled = true;
+  const done = [];
+  try {
+    for (const clip of clips) {
+      if (clipsRunning.signal.aborted) break;
+      const parts = writeClip(planClip(source, clip.start_s, clip.end_s));
+      const blob = new Blob(parts.map(part => (part instanceof Uint8Array ? part : videoFile.slice(part.offset, part.offset + part.size))), {type: 'video/mp4'});
+      $('clips-summary').textContent = `Writing ${clip.file} (${done.length + 1} of ${clips.length})…`;
+      await save(clip.file, blob);
+      done.push(clip);
+      progress.value = done.length;
+    }
+    const link = statsLink();
+    const listing = C.manifest(doc, done, {statsGame: link ? S.describeGame(link.game) : null});
+    await save('clips.json', new Blob([JSON.stringify(listing, null, 2) + '\n'], {type: 'application/json'}));
+    progress.value = progress.max;
+    const message = `${done.length === clips.length ? 'Exported' : `Stopped after`} ${done.length} clip${done.length === 1 ? '' : 's'} and clips.json`;
+    $('clips-summary').textContent = message;
+    say(message);
+  } catch (problem) {
+    if (problem.name === 'AbortError') {
+      $('clips-summary').textContent = `Stopped after ${done.length} clip(s)`;
+    } else {
+      $('clips-summary').textContent = `Couldn't write the clips: ${problem.message}`;
+    }
+  } finally {
+    clipsRunning = null;
+    $('clips-folder').disabled = $('clips-download').disabled = false;
+  }
+}
+
+$('export-clips').addEventListener('click', openClipsDialog);
+for (const id of ['clips-points', 'clips-moments', 'clips-scope', ...CLIP_INPUTS]) $(id).addEventListener('change', renderClipsDialog);
+$('clips-close').addEventListener('click', () => {
+  clipsRunning?.abort();
+  $('clips-dialog').close();
+});
+$('clips-dialog').addEventListener('cancel', () => clipsRunning?.abort());
+
+$('clips-folder').addEventListener('click', async () => {
+  let folder;
+  try {
+    folder = await window.showDirectoryPicker({id: 'player-detector-clips', mode: 'readwrite'});
+  } catch {
+    return;   // the picker was closed
+  }
+  await exportClips(async (name, blob) => {
+    const file = await folder.getFileHandle(name, {create: true});
+    const writable = await file.createWritable();
+    await blob.stream().pipeTo(writable, {signal: clipsRunning?.signal});
+  });
+});
+
+$('clips-download').addEventListener('click', () => exportClips(async (name, blob) => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  await new Promise(resolve => setTimeout(resolve, 400));   // browsers drop downloads started all at once
+}));
 
 $('import-file').addEventListener('change', async event => {
   const file = event.target.files[0];

@@ -16,6 +16,58 @@ export async function readVideoTrack(read, size) {
   throw Error('No video track found in this file');
 }
 
+/**
+ * Every video and audio track, as it is stored, for copying samples into a new file (src/mp4_clip.js):
+ * {timescale (the movie's), tracks: [{kind: 'vide' | 'soun', id, timescale, stsd (the sample description
+ * box, whole), width, height (video), samples: [{offset, size, dts, cts, duration, key}] with cts on the
+ * media clock (no edit applied), shift (the edit list's media time: presentation 0 = media time shift)}]}.
+ */
+export async function readMovie(read, size) {
+  const moov = await findTopLevel(read, size, 'moov');
+  if (!moov) throw Error('Not an MP4 file this page can read (no movie header found)');
+  const data = await read(moov.offset, moov.size);
+  const view = dataView(data);
+  const mvhd = children(data, moov.headerSize, data.length, 'mvhd')[0];
+  const timescale = view.getUint32(mvhd.body + (data[mvhd.body] === 1 ? 20 : 12));
+  const tracks = [];
+  for (const trak of children(data, moov.headerSize, data.length, 'trak')) {
+    const hdlr = find(data, trak, 'mdia', 'hdlr');
+    const kind = hdlr && fourcc(data, hdlr.body + 8);
+    if (kind !== 'vide' && kind !== 'soun') continue;
+    const tkhd = find(data, trak, 'tkhd');
+    const id = view.getUint32(tkhd.body + (data[tkhd.body] === 1 ? 20 : 12));
+    const mdhd = find(data, trak, 'mdia', 'mdhd');
+    const trackScale = view.getUint32(mdhd.body + (data[mdhd.body] === 1 ? 20 : 12));
+    const stbl = find(data, trak, 'mdia', 'minf', 'stbl');
+    const stsd = find(data, stbl, 'stsd');
+    const entry = boxes(data, stsd.body + 8, stsd.end)[0];
+    tracks.push({
+      kind, id, timescale: trackScale,
+      stsd: data.slice(stsd.start, stsd.end),
+      width: kind === 'vide' ? view.getUint16(entry.body + 24) : 0,
+      height: kind === 'vide' ? view.getUint16(entry.body + 26) : 0,
+      samples: sampleTable(data, stbl),
+      shift: editShift(data, trak),
+    });
+  }
+  if (!tracks.some(track => track.kind === 'vide')) throw Error('No video track found in this file');
+  return {timescale, tracks};
+}
+
+/** The edit list's first media time (where presentation starts on the media clock), or 0. */
+function editShift(data, trak) {
+  const view = dataView(data);
+  const elst = find(data, trak, 'edts', 'elst');
+  if (!elst) return 0;
+  const v = data[elst.body];
+  const count = view.getUint32(elst.body + 4);
+  for (let i = 0, at = elst.body + 8; i < count; i++, at += v === 1 ? 20 : 12) {
+    const mediaTime = v === 1 ? Number(view.getBigInt64(at + 8)) : view.getInt32(at + 4);
+    if (mediaTime >= 0) return mediaTime;
+  }
+  return 0;
+}
+
 async function findTopLevel(read, size, type) {
   let offset = 0;
   while (offset + 8 <= size) {
@@ -94,19 +146,7 @@ function parseTrak(data, trak) {
   const samples = sampleTable(data, stbl);
 
   // An edit list can start the presentation part-way into the media; line times up with playback.
-  const elst = find(data, trak, 'edts', 'elst');
-  let shift = 0;
-  if (elst) {
-    const v = data[elst.body];
-    const count = view.getUint32(elst.body + 4);
-    for (let i = 0, at = elst.body + 8; i < count; i++, at += v === 1 ? 20 : 12) {
-      const mediaTime = v === 1 ? Number(view.getBigInt64(at + 8)) : view.getInt32(at + 4);
-      if (mediaTime >= 0) {
-        shift = mediaTime;
-        break;
-      }
-    }
-  }
+  const shift = editShift(data, trak);
   for (const sample of samples) sample.cts -= shift;
 
   return {...entry, timescale, duration_s: duration / timescale, samples};
@@ -151,7 +191,7 @@ export function hevcCodec(type, hvcC) {
   return parts.join('.');
 }
 
-/** Every sample in decode order: {offset, size, dts, cts, key}. Times are in the track's timescale. */
+/** Every sample in decode order: {offset, size, dts, cts, duration, key}. Times are in the track's timescale. */
 function sampleTable(data, stbl) {
   const view = dataView(data);
   const box = type => find(data, stbl, type);
@@ -178,7 +218,7 @@ function sampleTable(data, stbl) {
     while (run + 1 < runs.length && runs[run + 1].firstChunk <= chunk) run++;
     let offset = chunkOffsets[chunk - 1];
     for (let i = 0; i < runs[run].perChunk && index < count; i++, index++) {
-      samples.push({offset, size: sizes[index], dts: 0, cts: 0, key: false});
+      samples.push({offset, size: sizes[index], dts: 0, cts: 0, duration: 0, key: false});
       offset += sizes[index];
     }
   }
@@ -192,6 +232,7 @@ function sampleTable(data, stbl) {
     for (let j = 0; j < runLength && index < samples.length; j++, index++) {
       samples[index].dts = dts;
       samples[index].cts = dts;
+      samples[index].duration = delta;
       dts += delta;
     }
   }

@@ -5,18 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612170247">
+<link rel="stylesheet" href="src/style.css?v=202612170305">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612170247",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170247",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170247",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170247",
-    "./src/points_model.js": "./src/points_model.js?v=202612170247",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170247",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612170247",
-    "./src/scanner.js": "./src/scanner.js?v=202612170247",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612170247"
+    "./src/app.js": "./src/app.js?v=202612170305",
+    "./src/clips.js": "./src/clips.js?v=202612170305",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170305",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170305",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170305",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170305",
+    "./src/points_model.js": "./src/points_model.js?v=202612170305",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170305",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612170305",
+    "./src/scanner.js": "./src/scanner.js?v=202612170305",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612170305"
   }
 }</script>
 <!-- release:end -->
@@ -29,6 +31,7 @@
   <label class="button" title="A stats export: labels each point with its line, O/D and score. Read on this computer, never stored">Load stats…<input type="file" id="stats-file" accept=".json,application/json" hidden></label>
   <button id="export-json" disabled>Export JSON</button>
   <button id="export-csv" disabled>Export CSV</button>
+  <button id="export-clips" disabled title="Cut each point and each marked moment out of the video, on this computer">Export clips…</button>
   <button id="help-toggle" aria-expanded="false">Keys (?)</button>
 </header>
 
@@ -129,6 +132,30 @@
     <tr><td><kbd>z</kbd> / <kbd>⇧Z</kbd></td><td>undo / redo</td></tr>
   </table>
   <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<dialog id="clips-dialog">
+  <h2>Export clips</h2>
+  <p class="muted">Cut from the open video on this computer, without re-encoding: full quality, and quick.
+    Each clip starts and ends exactly at its times. A <code>clips.json</code> goes with them, listing each
+    clip's times and, for moments, the stats event, so another tool can show each stat with its clip.</p>
+  <fieldset>
+    <label><input type="checkbox" id="clips-points" checked> Points <span id="clips-points-count" class="muted"></span></label>
+    <span class="pad">from <input id="clips-point-before" type="number" min="0" step="0.5" value="2"> s before the pull
+      to <input id="clips-point-after" type="number" min="0" step="0.5" value="3"> s after the end</span>
+    <label><input type="checkbox" id="clips-moments" checked> Moments <span id="clips-moments-count" class="muted"></span></label>
+    <span class="pad">from <input id="clips-moment-before" type="number" min="0" step="0.5" value="5"> s before
+      to <input id="clips-moment-after" type="number" min="0" step="0.5" value="2"> s after the moment</span>
+    <label><select id="clips-scope"></select></label>
+  </fieldset>
+  <p id="clips-summary"></p>
+  <ul id="clips-skipped" class="muted"></ul>
+  <progress id="clips-progress" hidden></progress>
+  <div class="clips-actions">
+    <button id="clips-folder" title="Pick a folder; the clips and clips.json are written into it">Save to a folder…</button>
+    <button id="clips-download" title="Each clip, and clips.json, as a separate download">Download</button>
+    <button id="clips-close">Close</button>
+  </div>
 </dialog>
 
 <!-- imported (not src=) so the import map's version applies -->

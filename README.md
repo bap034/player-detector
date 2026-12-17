@@ -139,8 +139,30 @@ Read so far: the stats website's library export (`"format": "righttrousers"`, ve
 own export is expected to carry the same values; it gets its own reader in `src/stats_import.js` once a
 sample is in hand.
 
-Planned next: clips of each moment and point, cut in the browser; then finding each player of the point's
-line on the field (on Veo's panorama).
+## Step 3: export clips
+
+**Export clips…** cuts each point and each marked moment out of the open video, on this computer:
+
+- **Points** run from a little before the pull to a little after the end; **moments** from a few seconds
+  before (to see the throw that led to a catch) to a moment after. The seconds are yours to set, and are
+  remembered in this browser. Export every point's clips, or only the selected point's.
+- No re-encoding: the clips copy the video's own frames, so they keep the full quality and a whole game's
+  clips take seconds. Each clip still starts exactly at its time (it carries the frames from the keyframe
+  before and tells players to start showing at the right one).
+- **Save to a folder…** (Chrome, Edge) writes them into a folder you pick; **Download** (any browser) gives
+  each as a download.
+- Names say where they belong: `p03.mp4` for point 3, `p03-m05-goal-robyn-fennig-sean-treacy-goal.mp4` for
+  its fifth moment (the stats' words, when the stats are loaded), `at-3m20s.mp4` for a moment between points.
+- `clips.json` goes with them (`player-detector/clips` v1): per clip, `file`, `kind` (`point` / `moment`),
+  `point`, `start_s` / `end_s` (and `*_ref_s` on the reference clock); for moments also `event_id` (the
+  stats export's id), `moment_s`, `moment_in_clip_s` (where in the clip it happens) and, with stats loaded,
+  `stats` (`kind`, `side`, `text`, `player`, `receiver`, `blocker`, `stats_point`). With that and the clips,
+  another tool (such as the stats website) can show each stat with its clip.
+
+Clips need an MP4 or MOV with H.264 or H.265 video (what phones and Veo record).
+
+Planned next: finding each player of the point's line on the field (on Veo's panorama), opened next to the
+follow-cam video: the panorama for finding players, the follow-cam for watching and clips.
 
 ## Export format (`player-detector/points` v1)
 
@@ -183,6 +205,9 @@ line on the field (on Veo's panorama).
 - `src/points_model.js`: the document model. Pure functions, no DOM, so other tools and node can import it.
 - `src/stats_import.js`: stats exports. A reader per format into one plain shape (games, points, lines),
   then pairing with the marked points by time. Pure functions, no DOM. Its tests use a small made-up export.
+- `src/mp4_clip.js`: cuts a clip out of an MP4 without re-encoding (copies the samples, writes new headers
+  with an edit list for the exact start). Pure: it returns header bytes and byte ranges of the source, which
+  the page turns into a Blob of file slices. `src/clips.js`: which clips to cut, their names and `clips.json`.
 - `src/pull_detector.js`: camera-pan measurement, pull suggestions and estimated ends. Pure functions, no DOM.
 - `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
   (`src/mp4_demux.js`, pure), decodes every frame with WebCodecs in a worker and analyzes one every 0.1 s.
@@ -191,7 +216,8 @@ line on the field (on Veo's panorama).
 - `test/fixtures/veo_pan_16x.json`: per-second pan numbers (no footage) from a real Veo clip, with its
   hand-marked pulls, so the detector is checked against real data.
 - `src/app.js`, `index.html`, `src/style.css`: the page. No framework, no build step.
-- `test/`: `npm test` (node's built-in test runner; Node 20+).
+- `test/`: `npm test` (node's built-in test runner; Node 20+). The clip tests cut a made-up movie (a sample
+  table over fake bytes), so no footage is needed.
 
 Run locally: `npm run serve`, then open http://localhost:8000. A plain static server is enough: the video
 is a local file, so no Range-capable server is needed.
