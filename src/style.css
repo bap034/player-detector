@@ -227,3 +227,14 @@ dialog td { padding: 3px 10px 3px 0; }
 body.setup-page > header > :not(h1), body.setup-page > main { display: none; }
 body.setup-page { overflow-y: auto; }
 body.setup-page #setup { position: static; margin: 28px auto 40px; box-shadow: none; max-height: none; }
+
+/* closing it, and New (the setup reopened over the page) */
+#setup { position: relative; }
+body.setup-page #setup { position: static; }
+.dialog-corner { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; align-items: center; }
+#setup-new { height: 30px; padding: 0 12px; }
+.dialog-close { width: 30px; height: 30px; padding: 0; display: grid; place-items: center;
+  background: none; border-color: transparent; color: var(--muted); }
+.dialog-close:hover:not(:disabled) { background: #232a35; color: var(--text); }
+.dialog-close svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+

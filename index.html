@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612170438">
+<link rel="stylesheet" href="src/style.css?v=202612170446">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612170438",
-    "./src/clips.js": "./src/clips.js?v=202612170438",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170438",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170438",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170438",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170438",
-    "./src/points_model.js": "./src/points_model.js?v=202612170438",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170438",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612170438",
-    "./src/scanner.js": "./src/scanner.js?v=202612170438",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612170438",
-    "./src/zip.js": "./src/zip.js?v=202612170438"
+    "./src/app.js": "./src/app.js?v=202612170446",
+    "./src/clips.js": "./src/clips.js?v=202612170446",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170446",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170446",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170446",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170446",
+    "./src/points_model.js": "./src/points_model.js?v=202612170446",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170446",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612170446",
+    "./src/scanner.js": "./src/scanner.js?v=202612170446",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612170446",
+    "./src/zip.js": "./src/zip.js?v=202612170446"
   }
 }</script>
 <!-- release:end -->
@@ -134,6 +134,11 @@
 </dialog>
 
 <dialog id="setup">
+  <div class="dialog-corner">
+    <button id="setup-new" title="Clear the setup and start a new one">New</button>
+    <button id="setup-close" class="dialog-close" title="Close (Esc)" aria-label="Close the setup">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+  </div>
   <h2>Set up a game</h2>
   <p class="muted">Everything stays on this computer: videos and stats are read here, never uploaded or stored.
     Only your marks and these settings are saved, in this browser. Drop each file on its box, or use its button.</p>

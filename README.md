@@ -5,7 +5,8 @@ computer**: it is opened as a local file and read in place. Nothing is uploaded,
 
 ## Setup
 
-The page opens on **Set up a game**, alone, until the game video is open and you press **Start** (later, the **Setup** button brings it back over the page). Drop each file on its box, or use
+The page opens on **Set up a game**, alone, until the game video is open and you press **Start** (later, the **Setup** button brings it back over the page, with ✕ to close it and **New**, which asks first,
+then clears the open video, stats and panorama and starts the setup again; what you marked stays saved). Drop each file on its box, or use
 its upload button. A box turns green once it's done (amber when it needs something); the points inside the video step just get a green checkmark:
 
 1. **Game video** (required): the video you watch, mark and cut clips from (Veo's follow-cam, or any MP4).

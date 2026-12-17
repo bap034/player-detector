@@ -803,6 +803,10 @@ function openSetup({asPage = false} = {}) {
   renderSetup();
   if ($('setup').open) return;
   document.body.classList.toggle('setup-page', asPage);
+  // Reopened over the page: it can be closed, and started over.
+  $('setup-close').hidden = asPage;
+  $('setup-new').hidden = asPage;
+  $('setup-done').textContent = asPage ? 'Start' : 'Done';
   if (asPage) $('setup').show();
   else $('setup').showModal();
 }
@@ -1573,6 +1577,19 @@ $('mark-goal').addEventListener('click', markGoal);
 $('setup-open').addEventListener('click', openSetup);
 $('setup-open-drop').addEventListener('click', openSetup);
 $('setup-done').addEventListener('click', closeSetup);
+$('setup-close').addEventListener('click', closeSetup);
+$('setup-new').addEventListener('click', () => {
+  const kept = [`${doc.points.length} point${doc.points.length === 1 ? '' : 's'}`];
+  if ((doc.moments ?? []).length) kept.push('moments');
+  const teams = M.teamColors(doc);
+  if (teams.us.color || teams.them.color) kept.push('team colours');
+  const ok = window.confirm('Start a new setup?\n\n' +
+    'Cleared: the open game video, the stats and the panorama. The setup starts again from step 1.\n\n' +
+    `Kept: what you marked for ${doc.video?.name ?? 'this video'} (${kept.join(', ')}) stays saved in this browser, ` +
+    'and comes back when you open that video again.');
+  // Files and stats only ever live in this page's memory: a fresh page clears them.
+  if (ok) location.reload();
+});
 $('panorama-file').addEventListener('change', event => {
   const file = event.target.files[0];
   event.target.value = '';
