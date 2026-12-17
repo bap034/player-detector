@@ -28,6 +28,9 @@ its upload button. A box turns green once it's done (amber when it needs somethi
    palette: the stats' colours for that team (its scoreboard colour and its jerseys), common jersey colours,
    and a hex entry. The scoreboard colours fill in until you pick your own (yours are never replaced).
 
+The steps after the game video stay dimmed until it is open (and Field until the panorama is); a step
+already filled in stays lit so it can be adjusted.
+
 Videos and the stats export are read on this computer only; the points, colours, field corners and the
 panorama's name are saved in this browser with the points.
 

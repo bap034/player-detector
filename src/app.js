@@ -578,6 +578,7 @@ function statsLink() {
 }
 
 async function loadStats(file) {
+  if (!video.duration) return say('Open the game video first', {error: true});
   try {
     const loaded = S.readStats(JSON.parse(await file.text()));
     if (!loaded.games.length) throw Error('it has no games');
@@ -659,7 +660,7 @@ function renderSetup() {
   setStep('setup-points', {done: open && doc.points.length > 0, warn: Boolean(pendingImport), state: pointsState()});
 
   const link = statsLink();
-  setStep('setup-stats', {done: Boolean(link), state: !link ? ''
+  setStep('setup-stats', {done: Boolean(link), blocked: !open, state: !link ? (open ? '' : 'Open the game video first.')
     : `${S.describeGame(link.game)} · ${link.pairing.pairs.length} of ${link.game.points.length} points paired with yours` +
       (doc.points.length ? '' : ' (none marked yet)')});
 
