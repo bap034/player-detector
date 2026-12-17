@@ -117,7 +117,20 @@ function libraryGame(data, game) {
     colors: {us: hexColor(game.scoreboard?.us?.color), them: hexColor(game.scoreboard?.them?.color)},
     // Each team's jerseys from its team record ([{name ('dark', 'light', …), color}]), for picking a colour.
     jerseys: {us: teamJerseys(data, game.teamId), them: teamJerseys(data, game.opponentTeamId)},
+    // Where the Veo camera stood, if the website has it: {veo (a Veo's panorama, not a 360° camera), lens, field_yards,
+    // cones: {A_back_near: {u, v}, …}} (cones clicked on the panorama), or null.
+    camera: veoCamera(game.veoSession),
   };
+}
+
+function veoCamera(session) {
+  if (!session || typeof session !== 'object') return null;
+  const veo = Boolean(session.lens?.cameraMatrices);
+  const cones = {};
+  for (const [name, at] of Object.entries(session.cones ?? {})) {
+    if (at && Number.isFinite(at.u) && Number.isFinite(at.v)) cones[name] = {u: at.u, v: at.v};
+  }
+  return {veo, lens: veo ? session.lens : null, field_yards: session.field_yards ?? null, cones: veo ? cones : {}};
 }
 
 function teamJerseys(data, teamId) {

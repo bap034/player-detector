@@ -9,6 +9,8 @@ import {readMovie} from './mp4_demux.js';
 import {planClip, writeClip, clipBytes} from './mp4_clip.js';
 import * as C from './clips.js';
 import {crc32, zipParts} from './zip.js';
+import * as F from './field_calibration.js';
+import {openFieldDialog, wireFieldDialog} from './field_dialog.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -598,13 +600,17 @@ async function loadStats(file) {
 
 /** Each side's scoreboard colour from the stats, where the user hasn't picked one: a default, not an edit. */
 function adoptStatsColors() {
-  const colors = statsLink()?.game.colors;
-  if (!colors || !video.duration) return;
+  const game = statsLink()?.game;
+  if (!game || !video.duration) return;
   let next = doc;
   for (const side of ['us', 'them']) {
     const current = M.teamColors(next)[side];
-    if (colors[side] && current.from !== 'you' && current.color !== colors[side]) next = M.setTeamColor(next, side, colors[side], 'stats');
+    const color = game.colors?.[side];
+    if (color && current.from !== 'you' && current.color !== color) next = M.setTeamColor(next, side, color, 'stats');
   }
+  // the field's corners, if the stats website has them clicked on this game's panorama and none are marked here
+  const corners = statsCorners();
+  if (!next.field && corners) next = M.setField(next, {corners, frame_s: null, size: fieldSize().size, from: 'stats'});
   if (next !== doc) {
     doc = next;
     save();
@@ -620,6 +626,7 @@ function keepSetup(imported, current) {
     if (!M.teamColors(next)[side].color && mine[side].color) next = M.setTeamColor(next, side, mine[side].color, mine[side].from);
   }
   if (!next.panorama && current.panorama) next = M.setPanorama(next, current.panorama);
+  if (!next.field && current.field) next = M.setField(next, current.field);
   return next;
 }
 
@@ -662,6 +669,9 @@ function renderSetup() {
     state: !open ? 'Open the game video first.'
       : match ? `Open: ${M.describeVideo(remembered)}` + (gap > 1 ? `. Its length differs from the game video's by ${gap.toFixed(1)} s: is it the same game?` : ', same length as the game video.')
       : remembered ? `Last time: ${M.describeVideo(remembered)}. Open it again to use it.` : ''});
+
+  setStep('setup-field', fieldState(open));
+  $('field-open').disabled = !open || !panoramaOpen();
 
   const teams = M.teamColors(doc);
   const names = teamNames();
@@ -824,6 +834,75 @@ window.addEventListener('scroll', () => {
     renderSetup();
   }
 }, true);
+
+// ---- the field (corners clicked on the panorama; the camera is solved from them)
+
+/** The Veo camera the stats have for this game, or null. */
+function statsCamera() {
+  const camera = statsLink()?.game.camera;
+  return camera?.veo ? camera : null;
+}
+
+/** The field's corners from the stats (at least enough to solve), or null. */
+function statsCorners() {
+  const cones = statsCamera()?.cones ?? {};
+  const corners = Object.fromEntries(F.LANDMARKS.map(l => l.name).filter(name => cones[name]).map(name => [name, cones[name]]));
+  return Object.keys(corners).length >= F.MIN_CLICKS ? corners : null;
+}
+
+function fieldLens() {
+  return F.lensFromStats(statsCamera()?.lens) ?? F.DEFAULT_LENS;
+}
+
+/** The field's size, and where it came from ('saved', 'stats' or 'default'). */
+function fieldSize() {
+  if (doc.field) return {size: doc.field.size, from: 'saved'};
+  const size = F.fieldFromStats(statsCamera()?.field_yards);
+  return size ? {size, from: 'stats'} : {size: {...F.DEFAULT_FIELD}, from: 'default'};
+}
+
+let fitCache = null;
+/** The camera solved from the saved corners: {fit} or {error}, or null with no corners saved. */
+function fieldFit() {
+  if (!doc.field) return null;
+  const lens = fieldLens();
+  if (fitCache?.field === doc.field && fitCache.lens === lens) return fitCache.result;
+  let result;
+  try {
+    result = {fit: F.solveCamera(doc.field.corners, {lens, field: doc.field.size})};
+  } catch (error) {
+    result = {error: error.message};
+  }
+  fitCache = {field: doc.field, lens, result};
+  return result;
+}
+
+const panoramaOpen = () => Boolean(panoramaFile && doc.panorama && panoramaFile.name === doc.panorama.name && panoramaFile.size === doc.panorama.size);
+
+function fieldState(open) {
+  if (!open) return {blocked: true, state: 'Open the game video first.'};
+  const solved = fieldFit();
+  if (!solved) {
+    return panoramaOpen() ? {state: 'Mark the field\'s corners on the panorama, so players can be placed on the field.'}
+      : {blocked: true, state: 'Open the panorama to mark the field\'s corners on it.'};
+  }
+  const count = Object.keys(doc.field.corners).length;
+  const where = doc.field.from === 'stats' ? ' from the stats' : '';
+  if (solved.error) return {warn: true, state: `${count} corners${where}: ${solved.error}`};
+  const fits = solved.fit.worst <= 2.5;
+  return {done: fits, warn: !fits, state: `${count} corners${where}, ` +
+    (fits ? `fitting within ${solved.fit.worst.toFixed(1)} yd.` : `but one is ${solved.fit.worst.toFixed(1)} yd off: check them.`)};
+}
+
+function openField() {
+  if (!panoramaOpen()) return say('Open the panorama first', {error: true});
+  const {size, from} = fieldSize();
+  openFieldDialog({
+    file: panoramaFile, saved: doc.field, lens: fieldLens(), size, sizeFrom: from, statsCorners: statsCorners(),
+    at_s: video.currentTime || 0,
+    onSave: field => commit(M.setField(doc, field), `Field saved: ${Object.keys(field.corners).length} corners`),
+  });
+}
 
 /** Opens the panorama to check its length, and remembers it with the points. */
 function openPanorama(file) {
@@ -1037,7 +1116,7 @@ function renderMoments() {
 
 /** The export with each point's line, O/D and score from the stats, when they are loaded. */
 function exportData() {
-  const data = M.toExport(doc);
+  const data = cameraExport(M.toExport(doc));
   const link = statsLink();
   if (!link) return data;
   return {
@@ -1057,6 +1136,19 @@ function exportData() {
         text: found.event.text, player: found.event.player, receiver: found.event.receiver, blocker: found.event.blocker} : null};
     }),
   };
+}
+
+/** Adds the camera solved from the field's corners to an export, for placing what the panorama shows on the field. */
+function cameraExport(data) {
+  const fit = fieldFit()?.fit;
+  if (!data.field || !fit) return data;
+  const round = (x, places = 4) => Math.round(x * 10 ** places) / 10 ** places;
+  return {...data, field: {...data.field, camera: {
+    note: 'Solved from the corners. Field frame in yards: x from end zone A\'s back line (A is on the camera\'s left), ' +
+      'y from the near sideline, z up. A point in the rig\'s frame p maps to rotation·p + centre.',
+    lens: fieldLens().from, centre: fit.centre.map(x => round(x, 3)), rotation: fit.rotation.map(row => row.map(x => round(x, 6))),
+    height_yd: round(fit.height, 3), misses_yd: Object.fromEntries(Object.entries(fit.misses).map(([name, x]) => [name, round(x, 3)])),
+  }}};
 }
 
 // ---- rendering ----
@@ -1575,6 +1667,8 @@ $('suggest').addEventListener('click', runScan);
 $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
 $('setup-open').addEventListener('click', openSetup);
+wireFieldDialog();
+$('field-open').addEventListener('click', openField);
 $('setup-open-drop').addEventListener('click', openSetup);
 $('setup-done').addEventListener('click', closeSetup);
 $('setup-close').addEventListener('click', closeSetup);

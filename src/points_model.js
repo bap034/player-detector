@@ -14,6 +14,10 @@
 //   - teams: each side's jersey colour ({us: {color, from}, them: {color, from}}, color '#rrggbb' or null,
 //     from 'stats' or 'you'), for telling players apart. panorama: the matching panorama video's name, size
 //     and length (or null); like the game video, the file itself is never stored.
+//   - field: the field's corners clicked on the panorama, for placing players on the field (or null):
+//     {corners: {A_back_near: {u, v}, …} in the 2048×2048 panorama frame, frame_s (the panorama time
+//     clicked on), size: {length, width, endzone} in yards, from 'stats' or 'you'}. End zone A is the end
+//     on the camera's left. The camera itself is solved from these (src/field_calibration.js).
 //   - end_estimated: the end is a default (the next pull), not a marked goal. An estimated end gives
 //     way when a point starts or moves into it, and fitEstimatedEnds keeps it at the next pull. Marking
 //     or setting the end makes it a real one.
@@ -41,6 +45,7 @@ export function createDocument({video = null, offsetSeconds = 0, clockNote = ''}
     moments: [],
     teams: {us: {color: null, from: null}, them: {color: null, from: null}},
     panorama: null,
+    field: null,
   };
 }
 
@@ -62,6 +67,29 @@ export function teamColors(document) {
 }
 
 /** The panorama video that goes with this one ({name, size, duration_s}), or null to forget it. */
+const CORNERS = ['A_back_near', 'A_back_far', 'A_goal_near', 'A_goal_far', 'B_goal_near', 'B_goal_far', 'B_back_near', 'B_back_far'];
+
+/** The field's corners on the panorama ({corners, frame_s, size, from}), or null to forget them. */
+export function setField(document, field) {
+  if (field === null) return {...document, field: null};
+  const corners = {};
+  for (const [name, at] of Object.entries(field?.corners ?? {})) {
+    if (!CORNERS.includes(name)) throw Error(`Unknown field corner ${JSON.stringify(name)}`);
+    if (!at) continue;
+    if (![at.u, at.v].every(x => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 2048)) {
+      throw Error(`Invalid place for ${name}`);
+    }
+    corners[name] = {u: Math.round(at.u * 100) / 100, v: Math.round(at.v * 100) / 100};
+  }
+  const size = field.size;
+  if (!size || !['length', 'width', 'endzone'].every(k => typeof size[k] === 'number' && size[k] > 0) || size.length <= 2 * size.endzone) {
+    throw Error('Invalid field size');
+  }
+  if (!['stats', 'you'].includes(field.from)) throw Error(`Invalid field source ${JSON.stringify(field.from)}`);
+  return {...document, field: {corners, frame_s: field.frame_s == null ? null : checkTime(field.frame_s),
+    size: {length: size.length, width: size.width, endzone: size.endzone}, from: field.from}};
+}
+
 export function setPanorama(document, panorama) {
   if (panorama === null) return {...document, panorama: null};
   if (!panorama?.name) throw Error('A panorama needs a name');
@@ -341,6 +369,7 @@ export function toExport(document, exportedAt = new Date().toISOString()) {
     moments: momentsOf(document).map(moment => ({...moment, time_ref_s: round3(moment.time_s + offset)})),
     teams: teamColors(document),
     panorama: document.panorama ?? null,
+    field: document.field ?? null,
   };
 }
 
@@ -362,5 +391,6 @@ export function fromExport(data) {
     if (team?.color) document = setTeamColor(document, side, team.color, team.from === 'stats' ? 'stats' : 'you');
   }
   if (data.panorama) document = setPanorama(document, data.panorama);
+  if (data.field) document = setField(document, data.field);
   return document;
 }

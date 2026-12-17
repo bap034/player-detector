@@ -15,14 +15,21 @@ its upload button. A box turns green once it's done (amber when it needs somethi
      says so, with when they were saved).
 2. **Stats** (recommended): the stats website's export for the game. See Step 2.
 3. **Panorama** (optional): Veo's panorama of the same game, which should be the same length as the game
-   video (the page checks it). It is for finding players on the field, which comes next; for now it is only
-   checked and remembered (by name, size and length) so the page can ask for it again.
+   video (the page checks it). It is remembered by name, size and length so the page can ask for it again.
+   - **Field**: with the panorama open, **Mark the field** shows a frame of it; click the field's corners
+     (where each end zone's back line and goal line meet the sidelines; at least 4, all 8 is best), with a
+     map of the field lighting the one to click next. Scroll to zoom, drag to move, arrow keys nudge the
+     selected corner, and the time bar picks another moment when players hide a corner. As you click, the
+     page works out where the camera stood and draws the field's lines back over the picture; each corner
+     shows how far off it is (green within 1 yd, amber, red past 2.5 yd: likely the wrong corner). If the
+     stats export has corners clicked on the website for this game, they fill in on their own. The camera
+     lets players be placed on the field, which comes next.
 4. **Team colours**: each team's jersey colour, to tell the teams' players apart. Click a swatch for a
    palette: the stats' colours for that team (its scoreboard colour and its jerseys), common jersey colours,
    and a hex entry. The scoreboard colours fill in until you pick your own (yours are never replaced).
 
-Videos and the stats export are read on this computer only; the points, colours and the panorama's name are
-saved in this browser with the points.
+Videos and the stats export are read on this computer only; the points, colours, field corners and the
+panorama's name are saved in this browser with the points.
 
 ## Step 1: mark the points
 
@@ -188,8 +195,9 @@ sample is in hand.
 
 Clips need an MP4 or MOV with H.264 or H.265 video (what phones and Veo record).
 
-Planned next: finding each player of the point's line on the field (on Veo's panorama), opened next to the
-follow-cam video: the panorama for finding players, the follow-cam for watching and clips.
+Planned next: finding each player of the point's line on the field (on Veo's panorama, placed with the
+field's corners), opened next to the follow-cam video: the panorama for finding players, the follow-cam for
+watching and clips.
 
 ## Export format (`player-detector/points` v1)
 
@@ -211,6 +219,12 @@ follow-cam video: the panorama for finding players, the follow-cam for watching 
 - `teams`: `{us: {color, from}, them: {color, from}}`, each `color` `#rrggbb` or `null`, `from` `stats` (the
   scoreboard's colour) or `you`. `panorama`: `{name, size, duration_s}` of the panorama video, or `null`.
   Importing a file without them keeps the ones this browser has.
+- `field`: the field's corners on the panorama, or `null`: `{corners: {A_back_near: {u, v}, …}, frame_s, size:
+  {length, width, endzone}, from}`. `u, v` are pixels of the 2048×2048 panorama frame (left lens on top); end
+  zone A is the end on the camera's left; `from` is `stats` or `you`. Export JSON adds `field.camera`, solved
+  from the corners: the field frame is in yards (x from A's back line, y from the near sideline, z up), and
+  `rotation`·p + `centre` takes a point p from the camera rig's frame to the field (`lens` says whose lens
+  numbers were used: `default` Veo's, or `stats` the export's), with each corner's miss in yards.
 - `end_estimated` is `true` when the end is only the next pull (from a suggestion), not a marked goal.
 - `*_ref_s` add the **clock offset**. For a clip trimmed from a longer recording, set the offset to the
   source time of the clip's first frame, and the `*_ref_s` times land on the source recording's clock. This
@@ -237,6 +251,8 @@ follow-cam video: the panorama for finding players, the follow-cam for watching 
   with an edit list for the exact start). Pure: it returns header bytes and byte ranges of the source, which
   the page turns into a Blob of file slices. `src/clips.js`: which clips to cut, their names and `clips.json`.
   `src/zip.js`: a stored (uncompressed) zip around the clips' Blobs, ZIP64 when needed, and CRC-32.
+- `src/field_calibration.js`: Veo's lens (panorama pixel ↔ ray) and the camera solved from the field's corners
+  (pixel ↔ field yards). `src/field_dialog.js`: the Mark the field dialog.
 - `src/pull_detector.js`: camera-pan measurement, pull suggestions and estimated ends. Pure functions, no DOM.
 - `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
   (`src/mp4_demux.js`, pure), decodes every frame with WebCodecs in a worker and analyzes one every 0.1 s.

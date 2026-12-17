@@ -5,21 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612170446">
+<link rel="stylesheet" href="src/style.css?v=202612172112">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612170446",
-    "./src/clips.js": "./src/clips.js?v=202612170446",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612170446",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612170446",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612170446",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612170446",
-    "./src/points_model.js": "./src/points_model.js?v=202612170446",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612170446",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612170446",
-    "./src/scanner.js": "./src/scanner.js?v=202612170446",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612170446",
-    "./src/zip.js": "./src/zip.js?v=202612170446"
+    "./src/app.js": "./src/app.js?v=202612172112",
+    "./src/clips.js": "./src/clips.js?v=202612172112",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612172112",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612172112",
+    "./src/field_calibration.js": "./src/field_calibration.js?v=202612172112",
+    "./src/field_dialog.js": "./src/field_dialog.js?v=202612172112",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612172112",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612172112",
+    "./src/points_model.js": "./src/points_model.js?v=202612172112",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612172112",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612172112",
+    "./src/scanner.js": "./src/scanner.js?v=202612172112",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612172112",
+    "./src/zip.js": "./src/zip.js?v=202612172112"
   }
 }</script>
 <!-- release:end -->
@@ -178,14 +180,24 @@
     </li>
     <li id="setup-panorama" data-drop="panorama">
       <span class="step-mark" aria-hidden="true">3</span>
-      <div class="step-body step-row">
-        <div class="step-text">
-          <div class="step-head"><strong>Panorama</strong> <span class="tag optional">optional</span></div>
-          <p class="muted">Veo's panorama of the same game (the whole field, same length as the game video). It will be
-            used to find each player on the field; that part is coming next.</p>
-          <p class="step-state" id="setup-panorama-state"></p>
+      <div class="step-body">
+        <div class="step-row">
+          <div class="step-text">
+            <div class="step-head"><strong>Panorama</strong> <span class="tag optional">optional</span></div>
+            <p class="muted">Veo's panorama of the same game (the whole field, same length as the game video), for placing
+              each player on the field.</p>
+            <p class="step-state" id="setup-panorama-state"></p>
+          </div>
+          <label class="button icon" id="panorama-label" title="Open panorama…"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.5V2.5M4.75 5.75 8 2.5l3.25 3.25M2.5 10v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V10"/></svg><span class="sr-only">Open panorama…</span><input type="file" id="panorama-file" accept="video/*" hidden></label>
         </div>
-        <label class="button icon" id="panorama-label" title="Open panorama…"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.5V2.5M4.75 5.75 8 2.5l3.25 3.25M2.5 10v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V10"/></svg><span class="sr-only">Open panorama…</span><input type="file" id="panorama-file" accept="video/*" hidden></label>
+        <div class="sub-step" id="setup-field">
+          <div class="step-text">
+            <div class="step-head"><svg class="sub-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>
+              <strong>Field</strong></div>
+            <p class="step-state" id="setup-field-state"></p>
+          </div>
+          <button class="button icon" id="field-open" title="Mark the field…"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11v7h-11zM8 4.5v7M2.5 6.5h2v3h-2M13.5 6.5h-2v3h2"/></svg><span class="sr-only">Mark the field…</span></button>
+        </div>
       </div>
     </li>
     <li id="setup-colors">
@@ -213,6 +225,44 @@
   <div class="setup-actions">
     <p id="setup-status" role="status"></p>
     <button id="setup-done" class="primary">Start</button>
+  </div>
+</dialog>
+
+<dialog id="field-dialog">
+  <div class="dialog-corner">
+    <button id="field-close" class="dialog-close" title="Close (Esc)" aria-label="Close">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+  </div>
+  <h2>Mark the field</h2>
+  <p class="muted">Click each corner of the field where it meets the ground: the selected one is lit on the map. At least 4,
+    all 8 is best. A corner you can't see can be left out, or try another moment of the game. Scroll the picture
+    to zoom; drag to move it; the arrow keys nudge the selected corner.</p>
+  <div class="field-layout">
+    <div class="field-view">
+      <div class="field-stage" id="field-stage" tabindex="0">
+        <canvas id="field-canvas"></canvas>
+        <canvas id="field-loupe" width="150" height="150" hidden></canvas>
+      </div>
+      <div class="field-time">
+        <button id="field-back" title="10 s earlier">−10 s</button>
+        <input type="range" id="field-seek" min="0" max="1" step="0.1" value="0" aria-label="Moment of the game">
+        <button id="field-forward" title="10 s later">+10 s</button>
+        <span id="field-time" class="muted"></span>
+        <label class="muted"><input type="checkbox" id="field-lines" checked> Field lines</label>
+        <button id="field-fit" title="Show the whole picture">Fit</button>
+      </div>
+    </div>
+    <aside class="field-side">
+      <svg id="field-map" viewBox="-6 -8 122 58" aria-label="Field corners"></svg>
+      <ol id="field-corners"></ol>
+      <p id="field-fit-state" class="step-state"></p>
+      <p id="field-size" class="muted"></p>
+      <div class="field-actions">
+        <button id="field-stats" hidden>Use the stats' corners</button>
+        <button id="field-clear">Clear all</button>
+        <button id="field-save" class="primary">Save</button>
+      </div>
+    </aside>
   </div>
 </dialog>
 

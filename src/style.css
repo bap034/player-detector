@@ -238,3 +238,44 @@ body.setup-page #setup { position: static; }
 .dialog-close:hover:not(:disabled) { background: #232a35; color: var(--text); }
 .dialog-close svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
+
+/* marking the field on the panorama */
+#field-dialog { width: min(1400px, 96vw); max-width: none; }
+.field-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; margin-top: 10px; }
+.field-view { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field-stage { position: relative; height: min(68vh, 760px); border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+  background: #0b0d10; cursor: crosshair; touch-action: none; outline: none; }
+.field-stage:focus-visible { border-color: var(--accent); }
+.field-stage canvas#field-canvas { width: 100%; height: 100%; display: block; }
+#field-loupe { position: absolute; top: 10px; width: 150px; height: 150px; border: 1px solid var(--line); border-radius: 6px;
+  pointer-events: none; image-rendering: pixelated; box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+.field-time { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.field-time input[type=range] { flex: 1; min-width: 160px; }
+.field-side { display: flex; flex-direction: column; gap: 8px; font-size: 13px; min-width: 0; width: auto; border: 0; padding: 0; overflow: visible; }
+#field-map { width: 100%; height: auto; }
+#field-map .ground { fill: #1e3a28; stroke: #cfd6df; stroke-width: 0.5; }
+#field-map .endzone { fill: #24452f; stroke: #cfd6df; stroke-width: 0.4; }
+#field-map text { fill: #cfd6df; font-size: 4px; text-anchor: middle; pointer-events: none; }
+#field-map text.end { font-size: 7px; fill: #8fa79a; font-weight: 600; }
+#field-map text.far { fill: var(--muted); font-size: 3.4px; }
+#field-map .camera { fill: var(--muted); }
+#field-map .corner { cursor: pointer; }
+#field-map .corner circle { fill: #59606b; stroke: #0b0d10; stroke-width: 0.6; }
+#field-map .corner.placed circle { fill: #ffffff; }
+#field-map .corner.selected circle { fill: var(--accent); stroke: #9cc3ff; stroke-width: 0.8; }
+#field-corners { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+#field-corners li { display: grid; grid-template-columns: 18px 1fr auto 20px; gap: 6px; align-items: center; padding: 3px 6px;
+  border-radius: 5px; cursor: pointer; border: 1px solid transparent; }
+#field-corners li:hover { background: #1b2029; }
+#field-corners li.selected { border-color: var(--accent); background: #172235; }
+#field-corners .num { color: var(--muted); font-variant-numeric: tabular-nums; }
+#field-corners .state { color: var(--muted); font-size: 12px; white-space: nowrap; }
+#field-corners .remove { grid-column: 4; width: 20px; height: 20px; padding: 0; line-height: 1; background: none; border-color: transparent; color: var(--muted); }
+#field-corners .remove:hover:not(:disabled) { color: var(--text); background: #232a35; }
+#field-fit-state { margin: 4px 0 0; }
+#field-fit-state.good { color: var(--valid, #3fb27f); }
+#field-fit-state.warn { color: var(--warn, #d9a33a); }
+#field-size { margin: 0; }
+.field-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; }
+.field-actions .primary { margin-left: auto; }
+@media (max-width: 900px) { .field-layout { grid-template-columns: 1fr; } }

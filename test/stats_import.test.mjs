@@ -167,3 +167,17 @@ test('a game carries its scoreboard jersey colours, when they are #rrggbb', () =
   assert.deepEqual(S.findGame(stats, 'g2').colors, {us: null, them: null});
   assert.deepEqual(S.findGame(stats, 'g1').jerseys, {us: [{name: 'dark', color: '#da4351'}, {name: 'light', color: '#ffffff'}], them: []});
 });
+
+test('a game carries its Veo camera (lens, field, cones), but not a 360° camera\'s', () => {
+  const data = library();
+  data.games[0].veoSession = {lens: {cameraMatrices: [[[1, 0, 1], [0, 1, 1], [0, 0, 1]]]}, field_yards: {unit: 'yd', length: 100, width: 37, endzone: 18},
+    cones: {A_back_near: {u: 10.5, v: 20, seconds: 0}, B_back_far: {u: 'x', v: 4}, A_goal_far: null}};
+  data.games[1].veoSession = {lens: {kind: 'equirectangular'}, cones: {A_back_near: {u: 1, v: 2}}};
+  const stats = S.readStats(data);
+  const camera = S.findGame(stats, 'g1').camera;
+  assert.equal(camera.veo, true);
+  assert.deepEqual(camera.cones, {A_back_near: {u: 10.5, v: 20}});
+  assert.equal(camera.field_yards.length, 100);
+  assert.deepEqual(S.findGame(stats, 'g2').camera, {veo: false, lens: null, field_yards: null, cones: {}});
+  assert.equal(S.findGame(stats, 'g3').camera, null);
+});

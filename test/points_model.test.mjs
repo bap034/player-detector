@@ -297,3 +297,16 @@ test('documents saved before colours and panoramas still load', () => {
   delete stored.teams;
   assert.deepEqual(M.teamColors(stored).them, {color: null, from: null});
 });
+
+test('the field corners are kept, checked, and survive an export', () => {
+  const size = {length: 110, width: 40, endzone: 20};
+  let document = M.setField(blank(), {corners: {A_back_near: {u: 100.123, v: 500}, B_back_far: {u: 1900, v: 1500}, A_goal_far: null},
+    frame_s: 12.3456, size, from: 'you'});
+  assert.deepEqual(document.field, {corners: {A_back_near: {u: 100.12, v: 500}, B_back_far: {u: 1900, v: 1500}}, frame_s: 12.346, size, from: 'you'});
+  assert.deepEqual(M.fromExport(M.toExport(document)).field, document.field);
+  assert.throws(() => M.setField(blank(), {corners: {C_corner: {u: 1, v: 1}}, size, from: 'you'}), /Unknown field corner/);
+  assert.throws(() => M.setField(blank(), {corners: {A_back_near: {u: 3000, v: 1}}, size, from: 'you'}), /Invalid place/);
+  assert.throws(() => M.setField(blank(), {corners: {}, size: {length: 30, width: 40, endzone: 20}, from: 'you'}), /field size/);
+  assert.equal(M.setField(document, null).field, null);
+  assert.equal(M.fromExport(M.toExport(blank())).field, null);
+});
