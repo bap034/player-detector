@@ -55,16 +55,20 @@ export function fieldFromStats(yards) {
   return ok ? {length: yards.length, width: yards.width, endzone: yards.endzone} : null;
 }
 
-/** The field's eight corners (cones), named as in the stats export's cone clicks. A is the end on the camera's left. */
+/**
+ * The field's eight corners (cones), named as in the stats export's cone clicks. A is the end on the camera's left.
+ * Listed in the order to click them: once round the field, clockwise as the camera sees it, starting at end zone A's
+ * near goal-line cone (back to A's back line, up it, along the far sideline, down B's back line, back to B's goal line).
+ */
 export const LANDMARKS = Object.freeze([
+  {name: 'A_goal_near', label: 'End zone A, goal line, near sideline'},
   {name: 'A_back_near', label: 'End zone A, back line, near corner'},
   {name: 'A_back_far', label: 'End zone A, back line, far corner'},
-  {name: 'A_goal_near', label: 'End zone A, goal line, near sideline'},
   {name: 'A_goal_far', label: 'End zone A, goal line, far sideline'},
-  {name: 'B_goal_near', label: 'End zone B, goal line, near sideline'},
   {name: 'B_goal_far', label: 'End zone B, goal line, far sideline'},
-  {name: 'B_back_near', label: 'End zone B, back line, near corner'},
   {name: 'B_back_far', label: 'End zone B, back line, far corner'},
+  {name: 'B_back_near', label: 'End zone B, back line, near corner'},
+  {name: 'B_goal_near', label: 'End zone B, goal line, near sideline'},
 ]);
 
 /** A landmark's place on the field (yards). */
