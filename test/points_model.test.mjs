@@ -183,7 +183,7 @@ test('export carries reference-clock times through the offset', () => {
   assert.equal(data.clock.meaning, 'ref_s = video_s + offset_s');
   assert.deepEqual(data.points[0], {
     number: 1, id: 'p1', start_s: 60, end_s: 150.25, duration_s: 90.25,
-    start_ref_s: 192.971, end_ref_s: 283.221, end_estimated: false, note: '',
+    start_ref_s: 192.971, end_ref_s: 283.221, end_estimated: false, note: '', line: null,
   });
 });
 
@@ -309,4 +309,20 @@ test('the field corners are kept, checked, and survive an export', () => {
   assert.throws(() => M.setField(blank(), {corners: {}, size: {length: 30, width: 40, endzone: 20}, from: 'you'}), /field size/);
   assert.equal(M.setField(document, null).field, null);
   assert.equal(M.fromExport(M.toExport(blank())).field, null);
+});
+
+test('a point keeps where its players stood, through export and import', () => {
+  let document = M.startPoint(blank(), 10);
+  const id = document.points[0].id;
+  document = M.setLine(document, id, {time_s: 10.5, players: [{player_id: 'a1', u: 100.123, v: 1500}, {player_id: 'b2', u: 7, v: 8}]});
+  assert.deepEqual(document.points[0].line, {time_s: 10.5, players: [{player_id: 'a1', u: 100.12, v: 1500}, {player_id: 'b2', u: 7, v: 8}]});
+  const back = M.fromExport(JSON.parse(JSON.stringify(M.toExport(document))));
+  assert.deepEqual(back.points[0].line, document.points[0].line);
+  assert.throws(() => M.setLine(document, id, {time_s: 1, players: [{player_id: 'a1', u: 1, v: 1}, {player_id: 'a1', u: 2, v: 2}]}), /twice/);
+  assert.throws(() => M.setLine(document, id, {time_s: 1, players: [{player_id: 'a1', u: 3000, v: 1}]}), /Invalid place/);
+  assert.throws(() => M.setLine(document, 'nope', null), /No point/);
+  // no players, or null, forgets it
+  assert.equal(M.setLine(document, id, {time_s: 1, players: []}).points[0].line, undefined);
+  assert.equal(M.setLine(document, id, null).points[0].line, undefined);
+  assert.equal(M.toExport(M.setLine(document, id, null)).points[0].line, null);
 });

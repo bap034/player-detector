@@ -5,23 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612172141">
+<link rel="stylesheet" href="src/style.css?v=202612180201">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612172141",
-    "./src/clips.js": "./src/clips.js?v=202612172141",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612172141",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612172141",
-    "./src/field_calibration.js": "./src/field_calibration.js?v=202612172141",
-    "./src/field_dialog.js": "./src/field_dialog.js?v=202612172141",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612172141",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612172141",
-    "./src/points_model.js": "./src/points_model.js?v=202612172141",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612172141",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612172141",
-    "./src/scanner.js": "./src/scanner.js?v=202612172141",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612172141",
-    "./src/zip.js": "./src/zip.js?v=202612172141"
+    "./src/app.js": "./src/app.js?v=202612180201",
+    "./src/clips.js": "./src/clips.js?v=202612180201",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612180201",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612180201",
+    "./src/detection.js": "./src/detection.js?v=202612180201",
+    "./src/field_calibration.js": "./src/field_calibration.js?v=202612180201",
+    "./src/field_dialog.js": "./src/field_dialog.js?v=202612180201",
+    "./src/line_dialog.js": "./src/line_dialog.js?v=202612180201",
+    "./src/line_placement.js": "./src/line_placement.js?v=202612180201",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612180201",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612180201",
+    "./src/panorama_stage.js": "./src/panorama_stage.js?v=202612180201",
+    "./src/person_detector.js": "./src/person_detector.js?v=202612180201",
+    "./src/points_model.js": "./src/points_model.js?v=202612180201",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612180201",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612180201",
+    "./src/scanner.js": "./src/scanner.js?v=202612180201",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612180201",
+    "./src/zip.js": "./src/zip.js?v=202612180201"
   }
 }</script>
 <!-- release:end -->
@@ -228,7 +233,7 @@
   </div>
 </dialog>
 
-<dialog id="field-dialog">
+<dialog id="field-dialog" class="panorama-dialog">
   <div class="dialog-corner">
     <button id="field-close" class="dialog-close" title="Close (Esc)" aria-label="Close">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
@@ -252,15 +257,53 @@
       </div>
     </div>
     <aside class="field-side">
-      <canvas id="field-loupe" width="320" height="160" aria-label="Magnified view of the picture"></canvas>
-      <svg id="field-map" viewBox="-6 -8 122 58" aria-label="Field corners"></svg>
-      <ol id="field-corners"></ol>
-      <p id="field-fit-state" class="step-state"></p>
+      <canvas id="field-loupe" class="loupe" width="320" height="160" aria-label="Magnified view of the picture"></canvas>
+      <svg id="field-map" class="field-map" viewBox="-6 -8 122 58" aria-label="Field corners"></svg>
+      <ol id="field-corners" class="pick-list"></ol>
+      <p id="field-fit-state" class="step-state fit-state"></p>
       <p id="field-size" class="muted"></p>
       <div class="field-actions">
         <button id="field-stats" hidden>Use the stats' corners</button>
         <button id="field-clear">Clear all</button>
         <button id="field-save" class="primary">Save</button>
+      </div>
+    </aside>
+  </div>
+</dialog>
+
+<dialog id="line-dialog" class="panorama-dialog">
+  <div class="dialog-corner">
+    <button id="line-close" class="dialog-close" title="Close (Esc)" aria-label="Close">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+  </div>
+  <h2 id="line-title">Place the line</h2>
+  <p class="muted">Pick a player in the list, then click them in the picture: on their box, or where their feet are if
+    no box found them. The next player is picked for you. Boxes outlined in your team's colour are your team's
+    players. Scroll the picture to zoom; drag to move it.</p>
+  <div class="field-layout">
+    <div class="field-view">
+      <div class="field-stage" id="line-stage" tabindex="0">
+        <canvas id="line-canvas"></canvas>
+      </div>
+      <div class="field-time">
+        <button id="line-back" title="1 s earlier">−1 s</button>
+        <input type="range" id="line-seek" min="0" max="1" step="0.1" value="0" aria-label="Moment of the game">
+        <button id="line-forward" title="1 s later">+1 s</button>
+        <span id="line-time" class="muted"></span>
+        <label class="muted"><input type="checkbox" id="line-lines" checked> Field lines</label>
+        <label class="muted"><input type="checkbox" id="line-boxes" checked> Boxes</label>
+        <button id="line-fit" title="Show the whole picture">Fit</button>
+      </div>
+      <p id="line-find-state" class="muted" role="status"></p>
+    </div>
+    <aside class="field-side">
+      <canvas id="line-loupe" class="loupe" width="320" height="160" aria-label="Magnified view of the picture"></canvas>
+      <svg id="line-map" class="field-map" viewBox="-6 -8 122 58" aria-label="The field, with the people found on it"></svg>
+      <ol id="line-players" class="pick-list"></ol>
+      <p id="line-state" class="step-state fit-state"></p>
+      <div class="field-actions">
+        <button id="line-clear">Clear all</button>
+        <button id="line-save" class="primary">Save</button>
       </div>
     </aside>
   </div>

@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as F from '../src/field_calibration.js';
+import * as D from '../src/detection.js';
+import * as P from '../src/line_placement.js';
+
+// the made-up camera from the calibration tests: 6 yd up, 7 yd off the near sideline at midfield
+const CAMERA = {lens: F.DEFAULT_LENS, field: F.DEFAULT_FIELD, rotation: null, centre: [55, -7, 6]};
+{
+  const m = (a, b) => a.map(r => [0, 1, 2].map(c => r[0] * b[0][c] + r[1] * b[1][c] + r[2] * b[2][c]));
+  CAMERA.rotation = m(m(F.rotation([0, 0, 0.03]), F.rotation([-0.2, 0, 0])), [[1, 0, 0], [0, 0, 1], [0, -1, 0]]);
+}
+const SIZE = F.DEFAULT_FIELD;
+
+/** The box a standing player at (x, y) yards makes in the half `lens` sees them in. */
+function boxAt(x, y, lens = null) {
+  const views = F.fieldToPixels(CAMERA, {x, y});
+  const feet = lens === null ? F.fieldToPixel(CAMERA, {x, y}) : views.find(v => v.lens === lens);
+  const which = lens ?? (feet.v >= 1024 ? 1 : 0);
+  const head = F.fieldToPixels(CAMERA, {x, y, z: P.PERSON_YARDS}).find(v => v.lens === which);
+  const h = Math.hypot(head.u - feet.u, head.v - feet.v);
+  return {x: feet.u - h * 0.2, y: feet.v - h, w: h * 0.4, h, score: 0.9};
+}
+
+test('tiles cover an area, overlapping, and stay inside the frame', () => {
+  const tiles = D.tilesOver({x: 100, y: 1100, w: 1800, h: 500}, 640, {x: 0, y: 1024, w: 2048, h: 1024});
+  assert.equal(tiles.length, 4);
+  assert.equal(tiles[0].x, 100);
+  assert.equal(tiles.at(-1).x + 640, 1900);
+  for (const t of tiles) assert.ok(t.y >= 1024 && t.y + t.h <= 2048, JSON.stringify(t));
+  for (let i = 1; i < tiles.length; i++) assert.ok(tiles[i - 1].x + 640 - tiles[i].x >= 128, 'overlap');
+  // an area shorter than a tile gets one row of tiles, centred on it
+  assert.ok(tiles.every(t => t.y === 1030), JSON.stringify(tiles.map(t => t.y)));
+});
+
+test('raw model output decodes to frame boxes, and overlapping ones are suppressed', () => {
+  const size = 64, width = 85;
+  const rows = [8, 16, 32].reduce((sum, stride) => sum + (size / stride) ** 2, 0);
+  const values = new Float32Array(rows * width);
+  // stride 8, cell (2, 3): a person centred at (2.5·8, 3.5·8) = (20, 28), 16 × 32
+  const o = (3 * 8 + 2) * width;
+  values.set([0.5, 0.5, Math.log(2), Math.log(4), 0.9, 0.9], o);
+  const boxes = D.decodeOutput(values, width, size, {x: 1000, y: 500}, 0.5);
+  assert.equal(boxes.length, 1);
+  assert.deepEqual(boxes.map(b => [b.x, b.y, b.w, b.h].map(Math.round)), [[1024, 524, 32, 64]]);
+  const kept = D.suppress([{x: 0, y: 0, w: 10, h: 20, score: 0.9}, {x: 1, y: 0, w: 10, h: 20, score: 0.8},
+    {x: 2, y: 2, w: 5, h: 8, score: 0.7}, {x: 50, y: 0, w: 10, h: 20, score: 0.6}]);
+  assert.deepEqual(kept.map(b => b.score), [0.9, 0.6]);
+});
+
+test('the search areas hold the field in each half', () => {
+  const areas = P.searchAreas(CAMERA, SIZE);
+  assert.equal(areas.length, 2);
+  for (const [x, y] of [[0, 0], [20, 40], [55, 40], [55, 0], [90, 0], [110, 40]]) {
+    for (const seen of F.fieldToPixels(CAMERA, {x, y})) {
+      const a = areas.find(area => area.lens === seen.lens);
+      assert.ok(seen.u >= a.x && seen.u <= a.x + a.w && seen.v >= a.y && seen.v <= a.y + a.h, `${x},${y} in lens ${seen.lens}`);
+    }
+  }
+  assert.ok(areas[0].y + areas[0].h <= 1024 && areas[1].y >= 1024);
+});
+
+test('people on the field are placed in yards; the crowd and partial boxes are not', () => {
+  const player = boxAt(30, 12), far = boxAt(100, 35);
+  const fan = boxAt(30, -5);                                    // behind the near sideline
+  const part = {...boxAt(70, 20), h: boxAt(70, 20).h * 0.3};   // a head and shoulders
+  part.y += boxAt(70, 20).h * 0.7;
+  // someone under the camera, cut off by the bottom of the top half
+  const under = {x: 900, y: 900, w: 120, h: 124, score: 0.9};
+  const people = P.onField([player, far, fan, part, under], CAMERA, SIZE);
+  assert.equal(people.length, 2);
+  assert.ok(Math.hypot(people.find(p => p.lens === 0).x - 30, people.find(p => p.lens === 0).y - 12) < 0.01);
+  assert.ok(Math.hypot(people.find(p => p.lens === 1).x - 100, people.find(p => p.lens === 1).y - 35) < 0.01);
+});
+
+test('someone at midfield seen by both lenses counts once', () => {
+  const views = F.fieldToPixels(CAMERA, {x: 55, y: 30});
+  assert.equal(views.length, 2, 'both lenses see midfield');
+  const people = P.onField([boxAt(55, 30, 0), boxAt(55, 30, 1), boxAt(57.5, 30, 1)], CAMERA, SIZE);
+  assert.equal(people.length, 2);
+});
+
+test('teams split along their colours even when the white team is in shade', () => {
+  const white = '#ffffff', navy = '#112454';
+  const shadedWhite = [[38, -2, -18], [42, -1, -15], [34, -3, -20], [60, 0, -8]];
+  const navies = [[16, 6, -28], [20, 4, -24], [14, 7, -30]];
+  const official = [[62, 38, 55]];
+  const result = P.splitTeams([...shadedWhite, ...navies, ...official], white, navy);
+  assert.deepEqual(result.map(r => r.team), ['us', 'us', 'us', 'us', 'them', 'them', 'them', 'other']);
+  // the other way round
+  assert.deepEqual(P.splitTeams([...shadedWhite, ...navies], navy, white).map(r => r.team),
+    ['them', 'them', 'them', 'them', 'us', 'us', 'us']);
+});
+
+test('a click picks the smallest box that holds it', () => {
+  const people = [{box: {x: 0, y: 0, w: 40, h: 80}}, {box: {x: 10, y: 10, w: 10, h: 20}}];
+  assert.equal(P.personAt(people, 15, 15), people[1]);
+  assert.equal(P.personAt(people, 35, 70), people[0]);
+  assert.equal(P.personAt(people, 100, 100), null);
+});

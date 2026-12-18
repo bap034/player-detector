@@ -156,6 +156,13 @@ export function pixelToRay(lens, u, v) {
 /** A point in the rig's frame (yards) as a panorama pixel, through whichever lens sees it nearer its middle; or null. */
 export function rigPointToPixel(lens, point) {
   let best = null;
+  for (const seen of rigPointToPixels(lens, point)) if (!best || seen.centred > best.centred) best = seen;
+  return best && {u: best.u, v: best.v};
+}
+
+/** Every place a rig point shows in the panorama: once per lens that sees it, [{u, v, lens, centred}]. */
+export function rigPointToPixels(lens, point) {
+  const out = [];
   for (const which of [0, 1]) {
     const inLens = apply(inverse(block(lens.lensToRig[which])), sub(point, shift(lens.lensToRig[which])));
     if (inLens[2] <= 0) continue;
@@ -164,10 +171,9 @@ export function rigPointToPixel(lens, point) {
     const k = lens.cameraMatrices[which];
     const u = (k[0][0] * x * f + k[0][2]) / lens.horizontalScale;
     const row = toRow(lens.verticalMapping, k[1][1] * y * f + k[1][2]);
-    const centred = inLens[2] / norm(inLens);
-    if (u >= 0 && u < PANORAMA && row >= 0 && row < HALF && (!best || centred > best.centred)) best = {u, v: row + which * HALF, centred};
+    if (u >= 0 && u < PANORAMA && row >= 0 && row < HALF) out.push({u, v: row + which * HALF, lens: which, centred: inLens[2] / norm(inLens)});
   }
-  return best && {u: best.u, v: best.v};
+  return out;
 }
 
 // ---- the pose: rig -> field (rotation R, rig centre C), field = R·rig + C
@@ -187,6 +193,12 @@ export function pixelToField(calibration, u, v) {
 export function fieldToPixel(calibration, {x, y, z = 0}) {
   const {lens, rotation: r, centre} = calibration;
   return rigPointToPixel(lens, applyT(r, sub([x, y, z], centre)));
+}
+
+/** Every place a field point shows in the panorama (once per lens that sees it): [{u, v, lens}]. */
+export function fieldToPixels(calibration, {x, y, z = 0}) {
+  const {lens, rotation: r, centre} = calibration;
+  return rigPointToPixels(lens, applyT(r, sub([x, y, z], centre))).map(({u, v, lens: which}) => ({u, v, lens: which}));
 }
 
 // the rig looking across the field from the near sideline: rig x -> field x, rig y (down) -> -z, rig z -> field y

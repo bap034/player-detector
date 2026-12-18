@@ -11,6 +11,7 @@ import * as C from './clips.js';
 import {crc32, zipParts} from './zip.js';
 import * as F from './field_calibration.js';
 import {openFieldDialog, wireFieldDialog} from './field_dialog.js';
+import {openLineDialog, wireLineDialog} from './line_dialog.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -906,6 +907,38 @@ function openField() {
   });
 }
 
+/** Why a point's line can't be placed yet (missing panorama, field or stats), or '' when it can. */
+function lineBlocker(point) {
+  if (!statsLink()?.byPoint.get(point.id)) return 'This point is not in the stats, which give its line';
+  if (!panoramaOpen()) return 'Open the panorama first (in Setup)';
+  const fit = fieldFit();
+  if (!fit) return 'Mark the field on the panorama first (in Setup)';
+  if (fit.error) return 'The field\'s corners don\'t fit yet: check them in Setup';
+  return '';
+}
+
+/** Opens "Place the line" for a point: its line from the stats, matched to the people on the panorama. */
+function openLine(point) {
+  const blocked = lineBlocker(point);
+  if (blocked) return say(blocked, {error: true});
+  const statsPoint = statsLink().byPoint.get(point.id);
+  const teams = M.teamColors(doc);
+  const number = M.pointNumber(doc, point.id);
+  const side = statsPoint.starting === 'O' ? ', on offence' : statsPoint.starting === 'D' ? ', on defence' : '';
+  openLineDialog({
+    file: panoramaFile, fit: fieldFit().fit, size: fieldSize().size,
+    colors: {us: teams.us.color, them: teams.them.color},
+    players: statsPoint.line.map(player => ({id: String(player.id), name: player.name, number: player.number})),
+    saved: point.line ?? null, at_s: point.start_s,
+    title: `Place the line: point ${number}${side}`,
+    onSave: line => {
+      const count = line.players.length;
+      attempt(() => commit(M.setLine(doc, point.id, count ? line : null),
+        count ? `Point ${number}: ${count} player${count === 1 ? '' : 's'} placed` : `Point ${number}: line cleared`));
+    },
+  });
+}
+
 /** Opens the panorama to check its length, and remembers it with the points. */
 function openPanorama(file) {
   if (!file) return;
@@ -1131,7 +1164,15 @@ function exportData() {
       note: 'Each point\'s stats (line names, O/D, score) were copied from the stats export loaded on the page; ' +
         'the page keeps no copy of that export.',
     },
-    points: data.points.map(point => ({...point, stats: link.byPoint.has(point.id) ? S.pointLabel(link.byPoint.get(point.id)) : null})),
+    points: data.points.map(point => {
+      const statsPoint = link.byPoint.get(point.id);
+      const byId = new Map((statsPoint?.line ?? []).map(player => [String(player.id), player]));
+      const line = point.line && {...point.line, players: point.line.players.map(player => {
+        const known = byId.get(player.player_id);
+        return known ? {...player, name: known.name, number: known.number} : player;
+      })};
+      return {...point, ...(line ? {line} : {}), stats: statsPoint ? S.pointLabel(statsPoint) : null};
+    }),
     moments: data.moments.map(moment => {
       const found = link.events.get(moment.event_id);
       return {...moment, stats: found ? {stats_point: found.statsPoint.number, kind: found.event.kind, side: found.event.side,
@@ -1145,6 +1186,11 @@ function cameraExport(data) {
   const fit = fieldFit()?.fit;
   if (!data.field || !fit) return data;
   const round = (x, places = 4) => Math.round(x * 10 ** places) / 10 ** places;
+  data = {...data, points: data.points.map(point => !point.line ? point : {...point, line: {...point.line,
+    players: point.line.players.map(player => {
+      const at = F.pixelToField(fit, player.u, player.v);
+      return {...player, x_yd: at ? round(at.x, 2) : null, y_yd: at ? round(at.y, 2) : null};
+    })}})};
   return {...data, field: {...data.field, camera: {
     note: 'Solved from the corners. Field frame in yards: x from end zone A\'s back line (A is on the camera\'s left), ' +
       'y from the near sideline, z up. A point in the rig\'s frame p maps to rotation·p + centre.',
@@ -1272,8 +1318,23 @@ function lineRow(point, link, className) {
     cell.className = 'muted';
   } else {
     const side = statsPoint.starting === 'O' ? 'O' : statsPoint.starting === 'D' ? 'D' : '?';
-    cell.textContent = `${side} · ${statsPoint.score.us}–${statsPoint.score.them} · ${statsPoint.line.map(player => player.name).join(', ')}`;
-    cell.title = statsTooltip(statsPoint, link.game);
+    const text = document.createElement('span');
+    text.textContent = `${side} · ${statsPoint.score.us}–${statsPoint.score.them} · ${statsPoint.line.map(player => player.name).join(', ')}`;
+    text.title = statsTooltip(statsPoint, link.game);
+    const place = document.createElement('button');
+    place.className = 'place-line';
+    const placed = point.line?.players.length ?? 0;
+    place.textContent = placed ? `${placed} of ${statsPoint.line.length} placed` : 'Place…';
+    const blocked = lineBlocker(point);
+    place.title = blocked || 'Place this point\'s line on the panorama, at the pull';
+    place.classList.toggle('blocked', Boolean(blocked));
+    place.classList.toggle('done', placed > 0);
+    place.addEventListener('click', event => {
+      event.stopPropagation();
+      select(point.id, {seekTo: false});
+      openLine(point);
+    });
+    cell.append(text, ' ', place);
   }
   row.append(cell);
   row.addEventListener('click', () => select(point.id));
@@ -1670,6 +1731,7 @@ $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
 $('setup-open').addEventListener('click', openSetup);
 wireFieldDialog();
+wireLineDialog();
 $('field-open').addEventListener('click', openField);
 $('setup-open-drop').addEventListener('click', openSetup);
 $('setup-done').addEventListener('click', closeSetup);

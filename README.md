@@ -23,7 +23,7 @@ its upload button. A box turns green once it's done (amber when it needs somethi
      page works out where the camera stood and draws the field's lines back over the picture; each corner
      shows how far off it is (green within 1 yd, amber, red past 2.5 yd: likely the wrong corner). If the
      stats export has corners clicked on the website for this game, they fill in on their own. The camera
-     lets players be placed on the field, which comes next.
+     lets players be placed on the field (see Step 2b).
 4. **Team colours**: each team's jersey colour, to tell the teams' players apart. Click a swatch for a
    palette: the stats' colours for that team (its scoreboard colour and its jerseys), common jersey colours,
    and a hex entry. The scoreboard colours fill in until you pick your own (yours are never replaced).
@@ -31,7 +31,7 @@ its upload button. A box turns green once it's done (amber when it needs somethi
 The steps after the game video stay dimmed until it is open (and Field until the panorama is); a step
 already filled in stays lit so it can be adjusted.
 
-Videos and the stats export are read on this computer only; the points, colours, field corners and the
+Videos and the stats export are read on this computer only; the points, colours, field corners, placed lines and the
 panorama's name are saved in this browser with the points.
 
 ## Step 1: mark the points
@@ -170,6 +170,28 @@ Read so far: the stats website's library export (`"format": "righttrousers"`, ve
 own export is expected to carry the same values; it gets its own reader in `src/stats_import.js` once a
 sample is in hand.
 
+## Step 2b: place each point's line on the field
+
+With the stats, the panorama and the field's corners in, each point's row under the points list has a
+**Place…** button (it says why when something is missing). It opens **Place the line** at the point's pull:
+
+- The page finds the people in the panorama on this computer (YOLOX-s, run in the browser with WebGPU where
+  there is one; the first time it loads about 65 MB, which the browser keeps). Only the field and a few yards
+  around it are searched, and people whose feet fall off the field are left out, using the camera from the
+  field's corners. The two lenses' halves overlap at midfield, so someone seen in both counts once.
+- Each team is told apart by jersey colour, compared along the line between the two team colours, so a white
+  jersey in shade still reads as white. Your team's players are outlined in its colour; the others are grey.
+- The point's line comes from the stats. Pick a player in the list (the first is picked for you), then click
+  them in the picture: on their box, or where their feet are if no box found them. The next player is picked
+  for you. A player you can't see can be left out. The map shows where everyone stands. Keys: `1`–`9` pick a
+  player, `Delete` takes the picked one off.
+- **−1 s / +1 s** and the time bar pick another moment; the players placed so far are cleared (after asking),
+  since everyone has moved. **Save** keeps where each player's feet were and the stats' id for them; the
+  button then reads `5 of 7 placed`.
+
+Matching is by hand for now: suggestions (who's who from the last point, jersey numbers) and following the
+players through the point come next.
+
 ## Step 3: export clips
 
 **Export clips…** cuts each point and each marked moment out of the open video, on this computer:
@@ -198,9 +220,8 @@ sample is in hand.
 
 Clips need an MP4 or MOV with H.264 or H.265 video (what phones and Veo record).
 
-Planned next: finding each player of the point's line on the field (on Veo's panorama, placed with the
-field's corners), opened next to the follow-cam video: the panorama for finding players, the follow-cam for
-watching and clips.
+Planned next: following each placed player through the point on the panorama, with suggestions for who's
+who, and tying the stats' moments to where they happened.
 
 ## Export format (`player-detector/points` v1)
 
@@ -228,6 +249,10 @@ watching and clips.
   from the corners: the field frame is in yards (x from A's back line, y from the near sideline, z up), and
   `rotation`·p + `centre` takes a point p from the camera rig's frame to the field (`lens` says whose lens
   numbers were used: `default` Veo's, or `stats` the export's), with each corner's miss in yards.
+- A point's `line` (or `null`): where its players stood, `{time_s, players: [{player_id, u, v}]}`. `u, v` are
+  the player's feet in the panorama frame, `player_id` the stats export's id for them; with the field's
+  camera, Export JSON adds `x_yd, y_yd` (their place on the field), and with the stats loaded `name` and
+  `number`. Importing brings the line back.
 - `end_estimated` is `true` when the end is only the next pull (from a suggestion), not a marked goal.
 - `*_ref_s` add the **clock offset**. For a clip trimmed from a longer recording, set the offset to the
   source time of the clip's first frame, and the `*_ref_s` times land on the source recording's clock. This
@@ -255,7 +280,12 @@ watching and clips.
   the page turns into a Blob of file slices. `src/clips.js`: which clips to cut, their names and `clips.json`.
   `src/zip.js`: a stored (uncompressed) zip around the clips' Blobs, ZIP64 when needed, and CRC-32.
 - `src/field_calibration.js`: Veo's lens (panorama pixel ↔ ray) and the camera solved from the field's corners
-  (pixel ↔ field yards). `src/field_dialog.js`: the Mark the field dialog.
+  (pixel ↔ field yards). `src/field_dialog.js`: the Mark the field dialog. `src/panorama_stage.js`: the
+  panorama picture both dialogs share (a frame at a time, zoom, drag, clicks, the magnifier).
+- `src/detection.js` (pure: tiles, reading the model's output) and `src/person_detector.js` (runs YOLOX-s,
+  `models/yolox_s.onnx`, with ONNX Runtime Web from jsDelivr). `src/line_placement.js` (pure: who stands on the
+  field, where in yards, which team) and `src/line_dialog.js`: the Place the line dialog. `models/README.md`
+  says where the model comes from and its licence (Apache-2.0).
 - `src/pull_detector.js`: camera-pan measurement, pull suggestions and estimated ends. Pure functions, no DOM.
 - `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
   (`src/mp4_demux.js`, pure), decodes every frame with WebCodecs in a worker and analyzes one every 0.1 s.
