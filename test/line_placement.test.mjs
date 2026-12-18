@@ -98,3 +98,49 @@ test('a click picks the smallest box that holds it', () => {
   assert.equal(P.personAt(people, 35, 70), people[0]);
   assert.equal(P.personAt(people, 100, 100), null);
 });
+
+test('a player is expected where they were, carried on at their speed', () => {
+  assert.equal(P.predict([{t: 1, x: 0, y: 0}], 5), null);   // too long ago
+  assert.deepEqual(P.predict([{t: 1, x: 10, y: 5}], 2), {x: 10, y: 5, dt: 1});
+  // running 4 yd/s along the field: expected 4 yd on
+  assert.deepEqual(P.predict([{t: 1, x: 10, y: 5}, {t: 2, x: 14, y: 5}], 3), {x: 18, y: 5, dt: 1});
+  // stepping back in time carries them backwards
+  assert.deepEqual(P.predict([{t: 2, x: 14, y: 5}, {t: 3, x: 18, y: 5}], 1), {x: 10, y: 5, dt: 1});
+  // the speed is capped
+  const fast = P.predict([{t: 1, x: 0, y: 0}, {t: 2, x: 30, y: 0}], 3);
+  assert.equal(fast.x, 40);
+});
+
+test('players follow the nearest people as a whole, not one by one', () => {
+  const person = (x, y, team = 'us') => ({x, y, team});
+  // a greedy match would give A the person at 11 (nearest to A) and leave B with someone 4 yd off;
+  // the whole matching gives A 9.5 and B 11, 0.5 + 0.5 yd in all
+  const wanted = [{id: 'A', x: 10, y: 0, dt: 0}, {id: 'B', x: 11.5, y: 0, dt: 0}];
+  const people = [person(11, 0), person(9.5, 0), person(15, 0)];
+  assert.deepEqual(P.follow(wanted, people, {slack: 1.5}), [{id: 'A', index: 1}, {id: 'B', index: 0}]);
+  // never onto the other team; nobody near enough leaves the player out
+  assert.deepEqual(P.follow([{id: 'A', x: 0, y: 0, dt: 0}], [person(0.5, 0, 'them'), person(20, 0)]), []);
+  // someone not in our colour only when nobody in it is near
+  assert.deepEqual(P.follow([{id: 'A', x: 0, y: 0, dt: 0.1}], [person(0.5, 0, 'other'), person(1.5, 0)]), [{id: 'A', index: 1}]);
+  assert.deepEqual(P.assign([[4, 1, 3], [2, 0, 5], [3, 2, 2]]), [1, 0, 2]);
+});
+
+test('a placed player moves smoothly between the moments they were placed at', () => {
+  const frames = [
+    {time_s: 10, players: [{player_id: 'a', u: 100, v: 1500}, {player_id: 'b', u: 50, v: 50}]},
+    {time_s: 11, players: [{player_id: 'a', u: 120, v: 1510, guess: true}]},
+    {time_s: 15, players: [{player_id: 'a', u: 300, v: 1600}]},
+  ];
+  const at = (t, id) => P.playersAt(frames, t).find(player => player.player_id === id);
+  assert.deepEqual(at(10.5, 'a'), {player_id: 'a', u: 110, v: 1505, guess: true});
+  // b was only placed at 10: held for a moment, then gone
+  assert.deepEqual(at(10.5, 'b'), {player_id: 'b', u: 50, v: 50, guess: false});
+  assert.equal(at(11, 'b'), undefined);
+  // 4 s between 11 and 15 is too long to draw a straight line: held near each moment, nothing between
+  assert.equal(at(11.4, 'a').u, 120);
+  assert.equal(at(13, 'a'), undefined);
+  assert.equal(at(14.6, 'a').u, 300);
+  assert.deepEqual(P.playersAt(frames, 9), []);
+  assert.deepEqual(P.playersAt(frames, 16), []);
+  assert.deepEqual(P.playersAt([], 1), []);
+});

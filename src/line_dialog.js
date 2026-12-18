@@ -2,6 +2,10 @@
 // (src/person_detector.js, run here on this computer), each team told apart by jersey colour, and the
 // point's line from the stats to match to them. The user picks a name and clicks that player; the page
 // keeps only where each player's feet were (panorama pixels) and the stats' id for them.
+//
+// The user can step through the point a second at a time: at each new moment, every player is carried on to
+// whoever is found nearest where they were heading (src/line_placement.js: predict, follow), as a guess to
+// check. A player nobody is near enough is left for the user to click. Each moment worked on is a frame.
 import * as F from './field_calibration.js';
 import * as P from './line_placement.js';
 import {detectPeople} from './person_detector.js';
@@ -14,30 +18,35 @@ const OTHER = 'rgba(255,255,255,0.3)';
 let s = null;            // the open dialog's state
 let loadedOnce = false;  // the detector has loaded in this page (later runs need no download)
 
+const keyOf = seconds => Math.round(seconds * 1000);
+const NONE = new Map();
+
 /**
  * Opens the dialog.
  * file: the panorama File. fit: the camera solved from the field's corners. size: the field's size.
  * colors: {us, them} jersey colours ('#rrggbb' or null). players: the point's line [{id, name, number}].
- * saved: the point's line as saved ({time_s, players: [{player_id, u, v}]}) or null. at_s: the pull.
- * title: the dialog's heading. onSave({time_s, players}) is called on Save.
+ * saved: the point's line as saved ({frames: [{time_s, players: [{player_id, u, v, guess?}]}]}) or null.
+ * at_s: the pull. title: the dialog's heading. onSave({frames}) is called on Save.
  */
 export function openLineDialog({file, fit, size, colors, players, saved, at_s, title, onSave}) {
-  s?.stage.close();
+  s?.stage?.close();
   const known = new Set(players.map(player => player.id));
+  // frames: time (ms) → {time_s, players: Map id → {u, v, guess}, carried (players were carried on to it)}
+  const frames = new Map((saved?.frames ?? []).map(frame => [keyOf(frame.time_s), {
+    time_s: frame.time_s, carried: true,
+    players: new Map(frame.players.filter(p => known.has(p.player_id)).map(p => [p.player_id, {u: p.u, v: p.v, guess: Boolean(p.guess)}])),
+  }]));
   s = {
-    fit, size, colors, players, onSave,
-    placed: new Map((saved?.players ?? []).filter(p => known.has(p.player_id)).map(p => [p.player_id, {u: p.u, v: p.v}])),
-    placedAt: saved?.time_s ?? null,
+    fit, size, colors, players, onSave, frames,
     selected: null, changed: false, people: [], cache: new Map(), token: 0, areas: P.searchAreas(fit, size),
   };
-  s.selected = nextUnplaced(null);
   $('line-title').textContent = title;
   s.stage = createPanoramaStage({
     stage: $('line-stage'), canvas: $('line-canvas'), loupe: $('line-loupe'), seekInput: $('line-seek'), timeLabel: $('line-time'),
-    file, at_s: duration => Math.min(saved?.time_s ?? at_s ?? 0, duration - 0.1),
+    file, at_s: duration => Math.min(saved?.frames?.[0]?.time_s ?? at_s ?? 0, duration - 0.1),
     overlay: drawOverlay,
-    loupeFocus: () => (s?.selected && s.placed.get(s.selected)) ?? null,
-    loupeMarks: () => [...s.placed].filter(([id]) => !(s.stage.hover == null && id === s.selected))
+    loupeFocus: () => (s?.selected && placedHere().get(s.selected)) ?? null,
+    loupeMarks: () => [...placedHere()].filter(([id]) => !(s.stage.hover == null && id === s.selected))
       .map(([id, at]) => ({...at, color: id === s.selected ? '#3d8bfd' : '#ffffff'})),
     onClick: ({u, v}) => {
       if (!s.selected) return;
@@ -46,53 +55,117 @@ export function openLineDialog({file, fit, size, colors, players, saved, at_s, t
     },
     onFrame: find,
   });
+  s.selected = nextUnplaced(null);
   $('line-dialog').showModal();
   s.stage.fitView();
   render();
 }
 
+/** The frame at the moment shown (made when `create`), and the players placed in it. */
+function here(create = false) {
+  const key = keyOf(s.stage.time);
+  let frame = s.frames.get(key);
+  if (!frame && create) {
+    frame = {time_s: key / 1000, players: new Map(), carried: false};
+    s.frames.set(key, frame);
+  }
+  return frame ?? null;
+}
+const placedHere = () => here()?.players ?? NONE;
+
 function nextUnplaced(after) {
   const ids = s.players.map(player => player.id);
+  const placed = placedHere();
   const start = after ? ids.indexOf(after) + 1 : 0;
-  return ids.slice(start).concat(ids.slice(0, start)).find(id => !s.placed.has(id)) ?? after ?? ids[0] ?? null;
+  return ids.slice(start).concat(ids.slice(0, start)).find(id => !placed.has(id)) ?? after ?? ids[0] ?? null;
+}
+
+/** A change at a moment makes the guesses after it stale: they're carried on again when next shown. */
+function forgetGuessesAfter(time_s) {
+  for (const [key, frame] of s.frames) {
+    if (frame.time_s <= time_s) continue;
+    for (const [id, at] of frame.players) if (at.guess) frame.players.delete(id);
+    frame.carried = false;
+    if (!frame.players.size) s.frames.delete(key);
+  }
+}
+
+function changedHere(frame) {
+  forgetGuessesAfter(frame.time_s);
+  if (!frame.players.size && frame.carried === false) s.frames.delete(keyOf(frame.time_s));
+  s.changed = true;
 }
 
 function place(id, at) {
+  const frame = here(true);
   // one player per spot: whoever stood here before is taken off it
-  for (const [other, spot] of s.placed) {
-    if (other !== id && Math.hypot(spot.u - at.u, spot.v - at.v) < 0.5) s.placed.delete(other);
+  for (const [other, spot] of frame.players) {
+    if (other !== id && Math.hypot(spot.u - at.u, spot.v - at.v) < 0.5) frame.players.delete(other);
   }
-  s.placed.set(id, {u: at.u, v: at.v});
-  s.placedAt = s.stage.time;
-  s.changed = true;
+  frame.players.set(id, {u: at.u, v: at.v, guess: false});
+  changedHere(frame);
   s.selected = nextUnplaced(id);
   render();
 }
 
 function unplace(id) {
-  if (!s.placed.delete(id)) return;
-  s.changed = true;
+  const frame = here();
+  if (!frame?.players.delete(id)) return;
+  changedHere(frame);
   s.selected = id;
   render();
 }
 
-/** Moves to another moment; players placed at this one are cleared (they stood somewhere else then). */
-function goTo(seconds) {
-  const target = Math.max(0, seconds);
-  if (s.placed.size && s.placedAt !== null && Math.abs(target - s.placedAt) > 0.01) {
-    const count = s.placed.size;
-    if (!window.confirm(`Move to ${clock(target)}? The ${count} player${count === 1 ? '' : 's'} you placed at ${clock(s.placedAt)} ` +
-      'will be cleared, since everyone has moved by then.')) {
-      $('line-seek').value = String(s.stage.time);
-      return;
-    }
-    s.placed.clear();
-    s.placedAt = null;
-    s.changed = true;
-    s.selected = nextUnplaced(null);
-  }
-  s.stage.seek(target);
+/** Accepts every guess at this moment as right. */
+function acceptGuesses() {
+  const frame = here();
+  const guesses = [...(frame?.players.values() ?? [])].filter(at => at.guess);
+  if (!guesses.length) return;
+  for (const at of guesses) at.guess = false;
+  changedHere(frame);
   render();
+}
+
+/** Moves to another moment; the players are carried on to it once its people are found. */
+function goTo(seconds) {
+  s.people = [];
+  s.stage.seek(Math.max(0, seconds));
+  if (placedHere().has(s.selected)) s.selected = nextUnplaced(s.selected);
+  render();
+}
+
+/**
+ * Carries the players not placed at this moment on from the nearest moments they were placed at, each to
+ * whoever was found nearest where they were heading. Once per moment, until a change earlier makes it stale.
+ */
+function carry() {
+  const frame = here(true);
+  if (!frame.carried) carryTo(frame);
+  if (!frame.players.size) s.frames.delete(keyOf(frame.time_s));
+  if (placedHere().has(s.selected)) s.selected = nextUnplaced(s.selected);
+}
+
+function carryTo(frame) {
+  frame.carried = true;
+  const t = frame.time_s;
+  const wanted = [];
+  for (const player of s.players) {
+    if (frame.players.has(player.id)) continue;
+    const history = [];
+    for (const other of s.frames.values()) {
+      const at = other !== frame && other.players.get(player.id);
+      const ground = at && F.pixelToField(s.fit, at.u, at.v);
+      if (ground) history.push({t: other.time_s, x: ground.x, y: ground.y});
+    }
+    const expected = P.predict(history, t);
+    if (expected) wanted.push({id: player.id, ...expected});
+  }
+  const taken = [...frame.players.values()];
+  const free = s.people.filter(person => !taken.some(spot => Math.hypot(spot.u - person.u, spot.v - person.v) < 0.5));
+  for (const {id, index} of P.follow(wanted, free)) {
+    frame.players.set(id, {u: free[index].u, v: free[index].v, guess: true});
+    s.changed = true;
+  }
 }
 
 // ---- finding the people on the field
@@ -103,6 +176,7 @@ async function find() {
   const token = ++s.token;
   if (s.cache.has(key)) {
     s.people = s.cache.get(key);
+    carry();
     render();
     return;
   }
@@ -131,6 +205,7 @@ async function find() {
     people.forEach((person, index) => { person.team = teams[index].team; });
     s.cache.set(key, people);
     s.people = people;
+    carry();
     const ours = people.filter(person => person.team === 'us').length;
     setFindState(s.colors.us && s.colors.them
       ? `Found ${ours} of your team's players and ${people.length - ours} others on the field.`
@@ -152,7 +227,8 @@ const label = player => player.number ? String(player.number) : player.name.spli
 function drawOverlay(ctx, stage) {
   if (!s) return;
   if ($('line-lines').checked) drawFieldLines(ctx, stage, s.fit, s.size, 'rgba(61,139,253,0.45)');
-  const taken = [...s.placed.values()];
+  const placed = placedHere();
+  const taken = [...placed.values()];
   if ($('line-boxes').checked) {
     for (const person of s.people) {
       const b = person.box;
@@ -175,7 +251,7 @@ function drawOverlay(ctx, stage) {
     }
   }
   for (const player of s.players) {
-    const spot = s.placed.get(player.id);
+    const spot = placed.get(player.id);
     if (!spot) continue;
     const person = s.people.find(p => Math.hypot(p.u - spot.u, p.v - spot.v) < 0.5);
     const feet = stage.toScreen(spot.u, spot.v);
@@ -189,10 +265,18 @@ function drawOverlay(ctx, stage) {
     ctx.stroke();
     ctx.fill();
     ctx.font = '600 12px system-ui, sans-serif';
-    const text = label(player);
+    const text = label(player) + (spot.guess ? '?' : '');
     const w = ctx.measureText(text).width + 8;
-    ctx.fillStyle = selected ? '#3d8bfd' : 'rgba(0,0,0,0.75)';
+    ctx.fillStyle = selected ? '#3d8bfd' : spot.guess ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.75)';
     ctx.fillRect(top.x - w / 2, top.y - 20, w, 17);
+    if (spot.guess) {
+      // a guess is outlined with dashes until the user accepts it
+      ctx.setLineDash([3, 2]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#ffffff';
+      ctx.strokeRect(top.x - w / 2 + 0.5, top.y - 19.5, w - 1, 16);
+      ctx.setLineDash([]);
+    }
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.fillText(text, top.x, top.y - 7);
@@ -203,7 +287,8 @@ function drawOverlay(ctx, stage) {
 function render() {
   if (!s) return;
   const size = s.size;
-  const placedSpots = [...s.placed.values()];
+  const placed = placedHere();
+  const placedSpots = [...placed.values()];
   // the map: people found, then the placed players on top
   const people = s.people.map((person, index) => {
     if (placedSpots.some(spot => Math.hypot(spot.u - person.u, spot.v - person.v) < 0.5)) return '';
@@ -212,36 +297,44 @@ function render() {
     return `<g class="person ${person.team ?? ''}" data-person="${index}"><circle cx="${m.x}" cy="${m.y}" r="1.6"${style}/></g>`;
   }).join('');
   const players = s.players.map(player => {
-    const spot = s.placed.get(player.id);
+    const spot = placed.get(player.id);
     const at = spot && F.pixelToField(s.fit, spot.u, spot.v);
     if (!at) return '';
     const m = mapPoint(size, at);
     const fill = player.id === s.selected ? 'var(--accent)' : s.colors.us ?? '#ffffff';
-    return `<g class="player${player.id === s.selected ? ' selected' : ''}" data-player="${player.id}">` +
+    return `<g class="player${player.id === s.selected ? ' selected' : ''}${spot.guess ? ' guess' : ''}" data-player="${player.id}">` +
       `<circle cx="${m.x}" cy="${m.y}" r="2.8" style="fill:${fill}"/><text x="${m.x}" y="${m.y + 1.2}">${escape(label(player))}</text></g>`;
   }).join('');
   $('line-map').innerHTML = fieldMapBase(size) + people + players;
 
+  const elsewhere = new Set([...s.frames.values()].flatMap(frame => [...frame.players.keys()]));
   const list = $('line-players');
   list.replaceChildren();
   for (const player of s.players) {
+    const spot = placed.get(player.id);
     const item = document.createElement('li');
     item.dataset.player = player.id;
     item.classList.toggle('selected', player.id === s.selected);
     item.innerHTML = '<span class="num"></span><span class="what"></span><span class="state"></span>' +
-      (s.placed.has(player.id) ? '<button class="remove" title="Take this player off the picture" aria-label="Remove">×</button>' : '');
+      (spot ? '<button class="remove" title="Take this player off the picture, at this moment" aria-label="Remove">×</button>' : '');
     item.querySelector('.num').textContent = player.number ? String(player.number) : '';
     item.querySelector('.what').textContent = player.name;
-    item.querySelector('.state').textContent = s.placed.has(player.id) ? 'placed' : '';
+    const state = item.querySelector('.state');
+    state.textContent = spot ? (spot.guess ? 'guess' : 'placed') : elsewhere.has(player.id) ? 'not found' : '';
+    state.title = spot?.guess ? 'Carried on from a nearby moment: click them to confirm, or pick them and click the right person'
+      : !spot && elsewhere.has(player.id) ? 'Placed at another moment, but nobody here was near enough: click them where they are' : '';
     list.append(item);
   }
 
-  const placed = s.players.filter(player => s.placed.has(player.id)).length;
+  const count = s.players.filter(player => placed.has(player.id)).length;
+  const guesses = placedSpots.filter(spot => spot.guess).length;
+  const times = [...s.frames.values()].filter(frame => frame.players.size).map(frame => frame.time_s).sort((a, b) => a - b);
   const state = $('line-state');
-  state.classList.toggle('good', placed === s.players.length && placed > 0);
-  state.textContent = placed === s.players.length && placed > 0
-    ? `All ${placed} placed${s.placedAt !== null ? `, at ${clock(s.placedAt)}` : ''}.`
-    : `${placed} of ${s.players.length} placed. A player you can't see can be left out.`;
+  const all = count === s.players.length && count > 0 && !guesses;
+  state.classList.toggle('good', all);
+  state.textContent = (all ? `All ${count} placed at ${clock(s.stage.time)}.` : `${count} of ${s.players.length} placed at ${clock(s.stage.time)}.`) +
+    (guesses ? ` ${guesses} ${guesses === 1 ? 'is a guess' : 'are guesses'} (dashed): click to fix, or Enter if right.` : '') +
+    (times.length > 1 ? ` Followed ${clock(times[0])}–${clock(times[times.length - 1])}.` : count ? ' Step on with → to follow them.' : '');
   $('line-save').disabled = !s.changed;
   s.stage.draw();
 }
@@ -282,17 +375,20 @@ export function wireLineDialog() {
   $('line-boxes').addEventListener('change', () => s?.stage.draw());
   $('line-fit').addEventListener('click', () => s?.stage.fitView());
   $('line-clear').addEventListener('click', () => {
-    if (!s?.placed.size) return;
-    s.placed.clear();
-    s.placedAt = null;
-    s.changed = true;
+    const frame = s && here();
+    if (!frame?.players.size) return;
+    frame.players.clear();
+    changedHere(frame);
     s.selected = nextUnplaced(null);
     render();
   });
   $('line-save').addEventListener('click', () => {
-    const players = s.players.filter(player => s.placed.has(player.id))
-      .map(player => ({player_id: player.id, ...s.placed.get(player.id)}));
-    s.onSave({time_s: s.placedAt ?? s.stage.time, players});
+    const frames = [...s.frames.values()].filter(frame => frame.players.size).sort((a, b) => a.time_s - b.time_s)
+      .map(frame => ({time_s: frame.time_s, players: s.players.filter(player => frame.players.has(player.id)).map(player => {
+        const {u, v, guess} = frame.players.get(player.id);
+        return guess ? {player_id: player.id, u, v, guess} : {player_id: player.id, u, v};
+      })}));
+    s.onSave({frames});
     s.changed = false;
     $('line-dialog').close();
   });
@@ -314,9 +410,15 @@ export function wireLineDialog() {
     if (/^[1-9]$/.test(event.key) && s.players[Number(event.key) - 1]) {
       s.selected = s.players[Number(event.key) - 1].id;
       render();
-    } else if ((event.key === 'Delete' || event.key === 'Backspace') && s.selected && s.placed.has(s.selected)) {
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && s.selected && placedHere().has(s.selected)) {
       event.preventDefault();
       unplace(s.selected);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      goTo(s.stage.time + (event.key === 'ArrowLeft' ? -1 : 1));
+    } else if (event.key === 'Enter' && !event.target.closest('button')) {
+      event.preventDefault();
+      acceptGuesses();
     }
   });
 }

@@ -87,7 +87,16 @@ main { flex: 1; display: flex; min-height: 0; }
 #setup-status.error { color: var(--error); }
 button.primary { background: var(--accent); border-color: transparent; color: #fff; }
 button.primary:hover:not(:disabled) { background: #5599ff; }
+#screen { flex: 1; min-height: 0; position: relative; display: flex; }
 video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 6px; }
+/* the panorama view covers the game video, which keeps playing underneath as the clock and the sound */
+#screen video.behind { visibility: hidden; position: absolute; inset: 0; height: 100%; }
+#pano-view { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #0b0d10; border-radius: 6px;
+  cursor: grab; touch-action: none; }
+#pano-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#map-inset { position: absolute; right: 10px; bottom: 10px; width: min(300px, 40%); height: auto;
+  background: rgba(11,13,16,0.78); border: 1px solid var(--line); border-radius: 6px; pointer-events: none; }
+#player:fullscreen { background: var(--bg); }
 
 #timeline { position: relative; height: 34px; background: var(--panel); border: 1px solid var(--line);
   border-radius: 6px; cursor: pointer; overflow: hidden; }
@@ -97,9 +106,27 @@ video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 6p
 #timeline .seg span { position: absolute; left: 3px; top: 2px; font-size: 11px; color: #fff; pointer-events: none; }
 #playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; z-index: 2; }
 
-#transport { display: flex; gap: 16px; font-variant-numeric: tabular-nums; }
+#transport { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+#transport .media { display: flex; gap: 4px; align-items: center; }
+#transport button.icon { padding: 4px 6px; line-height: 0; }
+#transport button.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round; }
+#transport button.icon svg .fill { fill: currentColor; stroke: none; }
+#transport button[aria-pressed="true"].icon { color: var(--accent); }
+#volume { width: 70px; padding: 0; accent-color: var(--accent); }
 #clock { font-weight: 600; }
+#view-controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 #review { margin-left: auto; padding: 3px 10px; }
+#view-controls:not([hidden]) + #review { margin-left: 0; }
+.segmented { display: inline-flex; }
+.segmented button { padding: 3px 9px; border-radius: 0; }
+.segmented button:first-child { border-radius: 6px 0 0 6px; }
+.segmented button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
+.segmented button[aria-pressed="true"] { background: #33405a; border-color: #4a5e86; }
+.chips { display: inline-flex; gap: 4px; }
+.chip { padding: 2px 9px; border-radius: 12px; font-size: 12px; color: var(--muted); }
+.chip[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: #1b2b45; }
+.chip.unusable { opacity: .45; }
 #review[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #fff; }
 #status { min-height: 1.4em; color: var(--muted); }
 #status.error { color: var(--error); }
@@ -292,6 +319,7 @@ body.setup-page #setup { position: static; }
 .field-map .player circle { stroke: #0b0d10; stroke-width: 0.6; }
 .field-map .player { cursor: pointer; }
 .field-map .player.selected circle { stroke: #9cc3ff; stroke-width: 0.9; }
+.field-map .player.guess circle { stroke-dasharray: 1 0.7; opacity: 0.8; }
 .field-map .player text { font-size: 3.4px; font-weight: 600; fill: #0b0d10; }
 #line-players li .num { color: var(--text); font-weight: 600; }
 #line-players li .state { font-variant-numeric: tabular-nums; }

@@ -146,3 +146,108 @@ export function personAt(people, u, v, pad = 3) {
   }
   return best;
 }
+
+// ---- following players from moment to moment
+
+/**
+ * Where a player should be at time t, from where they were placed nearby: history is [{t, x, y}] in seconds
+ * and yards. The nearest moment within maxGap seconds gives the start; a second moment on the same side of t,
+ * also within maxGap, gives a speed to carry them on by (at most maxSpeed yards a second).
+ * {x, y, dt} (dt: seconds from the nearest moment) or null when nothing is near enough.
+ */
+export function predict(history, t, {maxGap = 3, maxSpeed = 10} = {}) {
+  const near = history.filter(at => at.t !== t && Math.abs(at.t - t) <= maxGap)
+    .sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t));
+  if (!near.length) return null;
+  const last = near[0];
+  const dt = Math.abs(last.t - t);
+  const before = near.find(at => at !== last && Math.sign(at.t - t) === Math.sign(last.t - t));
+  if (!before) return {x: last.x, y: last.y, dt};
+  let vx = (last.x - before.x) / (last.t - before.t), vy = (last.y - before.y) / (last.t - before.t);
+  const speed = Math.hypot(vx, vy);
+  if (speed > maxSpeed) { vx *= maxSpeed / speed; vy *= maxSpeed / speed; }
+  return {x: last.x + vx * (t - last.t), y: last.y + vy * (t - last.t), dt};
+}
+
+/**
+ * Matches players to the people found at a moment. wanted: [{id, x, y, dt}] (from predict); people: as
+ * onField gives them, with a team. A player can move to someone within slack + speed·dt yards of where they
+ * were expected, never to the other team; someone not in our colour costs offTeam yards more. The matching
+ * is the one with the least distance in all, so two players side by side aren't swapped for being greedy.
+ * [{id, index}]: index into people; players with nobody near enough are left out.
+ */
+export function follow(wanted, people, {speed = 10, slack = 1.5, offTeam = 2} = {}) {
+  if (!wanted.length || !people.length) return [];
+  const FAR = 1e6;
+  const reach = wanted.map(want => slack + speed * want.dt);
+  // one column per person, then one "nobody" column per player, costing their reach
+  const cost = wanted.map((want, i) => [
+    ...people.map(person => {
+      if (person.team === 'them') return FAR;
+      const d = Math.hypot(person.x - want.x, person.y - want.y) + (person.team === 'us' || person.team == null ? 0 : offTeam);
+      return d <= reach[i] ? d : FAR;
+    }),
+    ...wanted.map((_, j) => j === i ? reach[i] : FAR),
+  ]);
+  return assign(cost).flatMap((column, i) => column < people.length && cost[i][column] < FAR ? [{id: wanted[i].id, index: column}] : []);
+}
+
+/** The least-cost matching of rows to columns (rows ≤ columns; Hungarian method): the column for each row. */
+export function assign(cost) {
+  const n = cost.length, m = cost[0].length;
+  const u = new Array(n + 1).fill(0), v = new Array(m + 1).fill(0), p = new Array(m + 1).fill(0), way = new Array(m + 1).fill(0);
+  for (let i = 1; i <= n; i++) {
+    p[0] = i;
+    let j0 = 0;
+    const minv = new Array(m + 1).fill(Infinity), used = new Array(m + 1).fill(false);
+    do {
+      used[j0] = true;
+      const i0 = p[j0];
+      let delta = Infinity, j1 = 0;
+      for (let j = 1; j <= m; j++) {
+        if (used[j]) continue;
+        const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+        if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+        if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+      }
+      for (let j = 0; j <= m; j++) {
+        if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta;
+      }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+  }
+  const result = new Array(n).fill(-1);
+  for (let j = 1; j <= m; j++) if (p[j]) result[p[j] - 1] = j - 1;
+  return result;
+}
+
+/**
+ * Where each placed player is at time t, between the moments they were placed at (a line's frames, earliest
+ * first): moving in a straight line between two moments up to maxGap seconds apart (in one lens's half),
+ * held for `hold` seconds either side of a moment otherwise. [{player_id, u, v, guess}]; empty outside them.
+ */
+export function playersAt(frames, t, {hold = 0.6, maxGap = 3} = {}) {
+  if (!frames?.length || t < frames[0].time_s - hold || t > frames[frames.length - 1].time_s + hold) return [];
+  const ids = [...new Set(frames.flatMap(frame => frame.players.map(player => player.player_id)))];
+  const found = [];
+  for (const id of ids) {
+    let before = null, after = null;
+    for (const frame of frames) {
+      const at = frame.players.find(player => player.player_id === id);
+      if (!at) continue;
+      if (frame.time_s <= t) before = {t: frame.time_s, ...at};
+      else if (!after) after = {t: frame.time_s, ...at};
+    }
+    const sameHalf = before && after && (before.v >= HALF) === (after.v >= HALF);
+    if (before && after && after.t - before.t <= maxGap && sameHalf) {
+      const k = (t - before.t) / (after.t - before.t);
+      found.push({player_id: id, u: before.u + (after.u - before.u) * k, v: before.v + (after.v - before.v) * k,
+        guess: Boolean(before.guess || after.guess)});
+      continue;
+    }
+    const near = [before, after].filter(at => at && Math.abs(at.t - t) <= hold).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+    if (near) found.push({player_id: id, u: near.u, v: near.v, guess: Boolean(near.guess)});
+  }
+  return found;
+}

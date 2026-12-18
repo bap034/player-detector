@@ -12,6 +12,7 @@ import {crc32, zipParts} from './zip.js';
 import * as F from './field_calibration.js';
 import {openFieldDialog, wireFieldDialog} from './field_dialog.js';
 import {openLineDialog, wireLineDialog} from './line_dialog.js';
+import {createGameView} from './game_view.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -37,6 +38,7 @@ let statsGameId = null;     // the game in it that this video shows
 let pointsFrom = null;     // where the open video's points came from: {kind: 'browser', savedAt} or {kind: 'import', name}
 let importedName = null;   // the file name of points imported before their video was opened
 let panoramaFile = null;   // the panorama video's File (in memory only, like the game video)
+let gameView = null;       // the player's picture and controls (src/game_view.js)
 let momentTarget = null;    // the stats event m marks next (its id), or null for the point's first unmarked
 
 // ---- status ----
@@ -108,7 +110,7 @@ function openVideo(file) {
   objectUrl = URL.createObjectURL(file);   // a local reference: the file is read in place, never uploaded
   videoFile = file;
   video.src = objectUrl;
-  video.hidden = false;
+  $('screen').hidden = false;
   $('drop').hidden = true;
   say(`Loading ${file.name}…`);
   video.onloadedmetadata = () => {
@@ -932,9 +934,11 @@ function openLine(point) {
     saved: point.line ?? null, at_s: point.start_s,
     title: `Place the line: point ${number}${side}`,
     onSave: line => {
-      const count = line.players.length;
-      attempt(() => commit(M.setLine(doc, point.id, count ? line : null),
-        count ? `Point ${number}: ${count} player${count === 1 ? '' : 's'} placed` : `Point ${number}: line cleared`));
+      const frames = line.frames.length;
+      const count = new Set(line.frames.flatMap(frame => frame.players.map(player => player.player_id))).size;
+      const span = frames > 1 ? `, followed over ${frames} moments` : '';
+      attempt(() => commit(M.setLine(doc, point.id, frames ? line : null),
+        frames ? `Point ${number}: ${count} player${count === 1 ? '' : 's'} placed${span}` : `Point ${number}: line cleared`));
     },
   });
 }
@@ -1167,10 +1171,10 @@ function exportData() {
     points: data.points.map(point => {
       const statsPoint = link.byPoint.get(point.id);
       const byId = new Map((statsPoint?.line ?? []).map(player => [String(player.id), player]));
-      const line = point.line && {...point.line, players: point.line.players.map(player => {
+      const line = point.line && {...point.line, frames: point.line.frames.map(frame => ({...frame, players: frame.players.map(player => {
         const known = byId.get(player.player_id);
         return known ? {...player, name: known.name, number: known.number} : player;
-      })};
+      })}))};
       return {...point, ...(line ? {line} : {}), stats: statsPoint ? S.pointLabel(statsPoint) : null};
     }),
     moments: data.moments.map(moment => {
@@ -1187,10 +1191,10 @@ function cameraExport(data) {
   if (!data.field || !fit) return data;
   const round = (x, places = 4) => Math.round(x * 10 ** places) / 10 ** places;
   data = {...data, points: data.points.map(point => !point.line ? point : {...point, line: {...point.line,
-    players: point.line.players.map(player => {
+    frames: point.line.frames.map(frame => ({...frame, players: frame.players.map(player => {
       const at = F.pixelToField(fit, player.u, player.v);
       return {...player, x_yd: at ? round(at.x, 2) : null, y_yd: at ? round(at.y, 2) : null};
-    })}})};
+    })}))}})};
   return {...data, field: {...data.field, camera: {
     note: 'Solved from the corners. Field frame in yards: x from end zone A\'s back line (A is on the camera\'s left), ' +
       'y from the near sideline, z up. A point in the rig\'s frame p maps to rotation·p + centre.',
@@ -1202,6 +1206,7 @@ function cameraExport(data) {
 // ---- rendering ----
 
 function render() {
+  gameView?.refresh();
   renderTimeline();
   renderSuggestions();
   renderStats();
@@ -1323,8 +1328,10 @@ function lineRow(point, link, className) {
     text.title = statsTooltip(statsPoint, link.game);
     const place = document.createElement('button');
     place.className = 'place-line';
-    const placed = point.line?.players.length ?? 0;
-    place.textContent = placed ? `${placed} of ${statsPoint.line.length} placed` : 'Place…';
+    const frames = point.line?.frames ?? [];
+    const placed = frames[0]?.players.length ?? 0;
+    const followed = frames.length > 1 ? Math.round(frames[frames.length - 1].time_s - frames[0].time_s) : 0;
+    place.textContent = placed ? `${placed} of ${statsPoint.line.length} placed${followed ? `, ${followed} s` : ''}` : 'Place…';
     const blocked = lineBlocker(point);
     place.title = blocked || 'Place this point\'s line on the panorama, at the pull';
     place.classList.toggle('blocked', Boolean(blocked));
@@ -1824,7 +1831,11 @@ document.addEventListener('keydown', event => {
   if (event.key === '?') return $('help').showModal();
   if (!video.duration) return;
   const keys = {
-    ' ': () => (video.paused ? video.play() : video.pause()),
+    ' ': () => gameView.toggle(),
+    k: () => gameView.toggle(),
+    M: () => gameView.toggleMute(),
+    f: () => gameView.fullscreen(),
+    v: () => gameView.toggleView(),
     n: markPull,
     m: markMoment,
     w: () => setReviewing(!reviewing),
@@ -1850,6 +1861,25 @@ document.addEventListener('keydown', event => {
   if (!action) return;
   event.preventDefault();
   action();
+});
+
+gameView = createGameView({
+  video, say,
+  sources: {
+    panorama: () => panoramaFile,
+    field: () => {
+      const fit = fieldFit()?.fit;
+      return fit ? {fit, size: fieldSize().size} : null;
+    },
+    line: seconds => {
+      const point = M.pointAt(doc, seconds);
+      if (!point?.line) return null;
+      const statsPoint = statsLink()?.byPoint.get(point.id);
+      return {frames: point.line.frames,
+        players: new Map((statsPoint?.line ?? []).map(player => [String(player.id), {name: player.name, number: player.number}]))};
+    },
+    ourColor: () => M.teamColors(doc).us.color,
+  },
 });
 
 window.addEventListener('beforeunload', () => {

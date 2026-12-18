@@ -5,28 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612180201">
+<link rel="stylesheet" href="src/style.css?v=202612180410">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612180201",
-    "./src/clips.js": "./src/clips.js?v=202612180201",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612180201",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612180201",
-    "./src/detection.js": "./src/detection.js?v=202612180201",
-    "./src/field_calibration.js": "./src/field_calibration.js?v=202612180201",
-    "./src/field_dialog.js": "./src/field_dialog.js?v=202612180201",
-    "./src/line_dialog.js": "./src/line_dialog.js?v=202612180201",
-    "./src/line_placement.js": "./src/line_placement.js?v=202612180201",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612180201",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612180201",
-    "./src/panorama_stage.js": "./src/panorama_stage.js?v=202612180201",
-    "./src/person_detector.js": "./src/person_detector.js?v=202612180201",
-    "./src/points_model.js": "./src/points_model.js?v=202612180201",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612180201",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612180201",
-    "./src/scanner.js": "./src/scanner.js?v=202612180201",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612180201",
-    "./src/zip.js": "./src/zip.js?v=202612180201"
+    "./src/app.js": "./src/app.js?v=202612180410",
+    "./src/clips.js": "./src/clips.js?v=202612180410",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612180410",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612180410",
+    "./src/detection.js": "./src/detection.js?v=202612180410",
+    "./src/field_calibration.js": "./src/field_calibration.js?v=202612180410",
+    "./src/field_dialog.js": "./src/field_dialog.js?v=202612180410",
+    "./src/game_view.js": "./src/game_view.js?v=202612180410",
+    "./src/line_dialog.js": "./src/line_dialog.js?v=202612180410",
+    "./src/line_placement.js": "./src/line_placement.js?v=202612180410",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612180410",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612180410",
+    "./src/panorama_stage.js": "./src/panorama_stage.js?v=202612180410",
+    "./src/person_detector.js": "./src/person_detector.js?v=202612180410",
+    "./src/points_model.js": "./src/points_model.js?v=202612180410",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612180410",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612180410",
+    "./src/scanner.js": "./src/scanner.js?v=202612180410",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612180410",
+    "./src/zip.js": "./src/zip.js?v=202612180410"
   }
 }</script>
 <!-- release:end -->
@@ -49,14 +50,40 @@
       <p class="muted">The video stays on this computer. Nothing is uploaded or stored; only your point marks are
         saved in this browser. A stats export you load is read here too, and forgotten when you leave.</p>
     </div>
-    <video id="video" hidden playsinline></video>
+    <div id="screen" hidden>
+      <video id="video" playsinline></video>
+      <div id="pano-view" class="field-stage" hidden><canvas id="pano-canvas"></canvas></div>
+      <svg id="map-inset" class="field-map" viewBox="-6 -8 122 58" hidden aria-label="The field from above, with the placed players"></svg>
+    </div>
     <div id="timeline" aria-label="Timeline: click to seek"><div id="playhead"></div></div>
     <div id="transport">
+      <div class="media">
+        <button id="play" class="icon" disabled title="Play (space or k)" aria-label="Play"></button>
+        <button id="back5" class="icon" disabled title="Back 5 s (j)" aria-label="Back 5 seconds">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 4L3 8l4 4M13 4L9 8l4 4"/></svg></button>
+        <button id="forward5" class="icon" disabled title="Forward 5 s (l)" aria-label="Forward 5 seconds">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4l4 4-4 4M9 4l4 4-4 4"/></svg></button>
+        <button id="mute" class="icon" title="Mute (⇧M)" aria-label="Mute"></button>
+        <input type="range" id="volume" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+      </div>
       <span id="clock">0:00.000</span>
       <span id="ref-clock" class="muted"></span>
       <span id="rate">1×</span>
       <span id="here" class="muted"></span>
+      <div id="view-controls" hidden>
+        <div id="view-switch" class="segmented" role="group" aria-label="View">
+          <button data-view="video" aria-pressed="true" title="Watch the game video (v)">Game video</button>
+          <button data-view="panorama" aria-pressed="false">Panorama</button>
+        </div>
+        <div class="chips" role="group" aria-label="Show over the picture">
+          <button id="show-lines" class="chip" data-label="Field lines" aria-pressed="true">Field lines</button>
+          <button id="show-names" class="chip" data-label="Names" aria-pressed="true">Names</button>
+          <button id="show-map" class="chip" data-label="Map" aria-pressed="false">Map</button>
+        </div>
+      </div>
       <button id="review" aria-pressed="false" disabled title="Play only the marked points, skipping the time between them (w)">Points only (w)</button>
+      <button id="fullscreen" class="icon" disabled title="Full screen (f)" aria-label="Full screen" aria-pressed="false">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
     </div>
     <div id="status" role="status"></div>
   </section>
@@ -123,7 +150,10 @@
 <dialog id="help">
   <h2>Keys</h2>
   <table>
-    <tr><td><kbd>space</kbd></td><td>play / pause</td></tr>
+    <tr><td><kbd>space</kbd> / <kbd>k</kbd></td><td>play / pause</td></tr>
+    <tr><td><kbd>⇧M</kbd></td><td>mute / unmute (<kbd>m</kbd> marks a moment)</td></tr>
+    <tr><td><kbd>f</kbd></td><td>full screen</td></tr>
+    <tr><td><kbd>v</kbd></td><td>switch between the game video and the panorama (once it's open)</td></tr>
     <tr><td><kbd>w</kbd></td><td>points only: play just the marked points, skipping the time between them</td></tr>
     <tr><td><kbd>n</kbd></td><td>pull: start a point at the playhead</td></tr>
     <tr><td><kbd>g</kbd></td><td>goal: end the selected point at the playhead (anywhere after its start, up to the next point's start); with none selected, the point the playhead is in</td></tr>
@@ -279,16 +309,17 @@
   <h2 id="line-title">Place the line</h2>
   <p class="muted">Pick a player in the list, then click them in the picture: on their box, or where their feet are if
     no box found them. The next player is picked for you. Boxes outlined in your team's colour are your team's
-    players. Scroll the picture to zoom; drag to move it.</p>
+    players. Step through the point with ← → (1 s): each player is carried on to whoever is nearest, as a guess
+    (dashed) to fix by clicking, or Enter if they're all right. Scroll the picture to zoom; drag to move it.</p>
   <div class="field-layout">
     <div class="field-view">
       <div class="field-stage" id="line-stage" tabindex="0">
         <canvas id="line-canvas"></canvas>
       </div>
       <div class="field-time">
-        <button id="line-back" title="1 s earlier">−1 s</button>
+        <button id="line-back" title="1 s earlier (←)">−1 s</button>
         <input type="range" id="line-seek" min="0" max="1" step="0.1" value="0" aria-label="Moment of the game">
-        <button id="line-forward" title="1 s later">+1 s</button>
+        <button id="line-forward" title="1 s later (→)">+1 s</button>
         <span id="line-time" class="muted"></span>
         <label class="muted"><input type="checkbox" id="line-lines" checked> Field lines</label>
         <label class="muted"><input type="checkbox" id="line-boxes" checked> Boxes</label>
@@ -302,7 +333,7 @@
       <ol id="line-players" class="pick-list"></ol>
       <p id="line-state" class="step-state fit-state"></p>
       <div class="field-actions">
-        <button id="line-clear">Clear all</button>
+        <button id="line-clear" title="Take every player off the picture, at this moment">Clear</button>
         <button id="line-save" class="primary">Save</button>
       </div>
     </aside>

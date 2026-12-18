@@ -314,15 +314,28 @@ test('the field corners are kept, checked, and survive an export', () => {
 test('a point keeps where its players stood, through export and import', () => {
   let document = M.startPoint(blank(), 10);
   const id = document.points[0].id;
-  document = M.setLine(document, id, {time_s: 10.5, players: [{player_id: 'a1', u: 100.123, v: 1500}, {player_id: 'b2', u: 7, v: 8}]});
-  assert.deepEqual(document.points[0].line, {time_s: 10.5, players: [{player_id: 'a1', u: 100.12, v: 1500}, {player_id: 'b2', u: 7, v: 8}]});
+  document = M.setLine(document, id, {frames: [
+    {time_s: 11.5, players: [{player_id: 'a1', u: 120, v: 1490, guess: true}, {player_id: 'b2', u: 9, v: 8, guess: false}]},
+    {time_s: 10.5, players: [{player_id: 'a1', u: 100.123, v: 1500}, {player_id: 'b2', u: 7, v: 8}]},
+    {time_s: 12, players: []},
+  ]});
+  // earliest first, empty frames dropped, guess kept only when true
+  assert.deepEqual(document.points[0].line, {frames: [
+    {time_s: 10.5, players: [{player_id: 'a1', u: 100.12, v: 1500}, {player_id: 'b2', u: 7, v: 8}]},
+    {time_s: 11.5, players: [{player_id: 'a1', u: 120, v: 1490, guess: true}, {player_id: 'b2', u: 9, v: 8}]},
+  ]});
   const back = M.fromExport(JSON.parse(JSON.stringify(M.toExport(document))));
   assert.deepEqual(back.points[0].line, document.points[0].line);
-  assert.throws(() => M.setLine(document, id, {time_s: 1, players: [{player_id: 'a1', u: 1, v: 1}, {player_id: 'a1', u: 2, v: 2}]}), /twice/);
-  assert.throws(() => M.setLine(document, id, {time_s: 1, players: [{player_id: 'a1', u: 3000, v: 1}]}), /Invalid place/);
+  // an older line, placed at one moment, reads as one frame
+  assert.deepEqual(M.setLine(document, id, {time_s: 1, players: [{player_id: 'a1', u: 1, v: 1}]}).points[0].line,
+    {frames: [{time_s: 1, players: [{player_id: 'a1', u: 1, v: 1}]}]});
+  const frame = players => ({frames: [{time_s: 1, players}]});
+  assert.throws(() => M.setLine(document, id, frame([{player_id: 'a1', u: 1, v: 1}, {player_id: 'a1', u: 2, v: 2}])), /twice/);
+  assert.throws(() => M.setLine(document, id, frame([{player_id: 'a1', u: 3000, v: 1}])), /Invalid place/);
+  assert.throws(() => M.setLine(document, id, {frames: [{time_s: 1, players: []}, {time_s: 1, players: []}]}), /Two frames/);
   assert.throws(() => M.setLine(document, 'nope', null), /No point/);
   // no players, or null, forgets it
-  assert.equal(M.setLine(document, id, {time_s: 1, players: []}).points[0].line, undefined);
+  assert.equal(M.setLine(document, id, frame([])).points[0].line, undefined);
   assert.equal(M.setLine(document, id, null).points[0].line, undefined);
   assert.equal(M.toExport(M.setLine(document, id, null)).points[0].line, null);
 });

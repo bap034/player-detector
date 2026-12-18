@@ -14,9 +14,11 @@ const MAX_SCALE = 12;   // screen pixels per panorama pixel, zoomed all the way 
  * loupeFocus(): where the magnifier looks when the cursor is off the picture ({u, v} or null).
  * loupeMarks(): rings to draw in the magnifier ([{u, v, color}]).
  * onClick({u, v}): a click without a drag, inside the picture. onFrame(): a new frame is ready.
+ * live: the picture is the playing video itself (drawn whenever draw() is called, e.g. each animation
+ * frame while it plays) rather than a still frame copied at each seek; the caller plays and seeks api.video.
  */
-export function createPanoramaStage({stage, canvas, loupe = null, seekInput, timeLabel, file, at_s = () => 0,
-  overlay = () => {}, loupeFocus = () => null, loupeMarks = () => [], onClick = () => {}, onFrame = () => {}}) {
+export function createPanoramaStage({stage, canvas, loupe = null, seekInput = null, timeLabel = null, file, at_s = () => 0,
+  overlay = () => {}, loupeFocus = () => null, loupeMarks = () => [], onClick = () => {}, onFrame = () => {}, live = false}) {
   const abort = new AbortController();
   const on = (target, type, handler, options = {}) => target.addEventListener(type, handler, {...options, signal: abort.signal});
   const video = document.createElement('video');
@@ -34,15 +36,21 @@ export function createPanoramaStage({stage, canvas, loupe = null, seekInput, tim
   video.muted = true;
   video.preload = 'auto';
   on(video, 'loadedmetadata', () => {
-    seekInput.max = String(video.duration);
+    if (seekInput) seekInput.max = String(video.duration);
     seek(at_s(video.duration));
   }, {once: true});
   on(video, 'seeked', () => {
+    if (live) {
+      api.frameReady = true;
+      onFrame();
+      draw();
+      return;
+    }
     frame.width = video.videoWidth;
     frame.height = video.videoHeight;
     frame.getContext('2d', {willReadFrequently: true}).drawImage(video, 0, 0);
     api.frameReady = true;
-    timeLabel.textContent = clock(video.currentTime);
+    if (timeLabel) timeLabel.textContent = clock(video.currentTime);
     onFrame();
     draw();
   });
@@ -51,8 +59,8 @@ export function createPanoramaStage({stage, canvas, loupe = null, seekInput, tim
   function seek(seconds) {
     const limit = Number.isFinite(video.duration) ? video.duration - 0.05 : Infinity;
     video.currentTime = Math.max(0, Math.min(limit, seconds));
-    seekInput.value = String(video.currentTime);
-    timeLabel.textContent = clock(seconds);
+    if (seekInput) seekInput.value = String(video.currentTime);
+    if (timeLabel) timeLabel.textContent = clock(seconds);
   }
 
   function size() {
@@ -78,10 +86,12 @@ export function createPanoramaStage({stage, canvas, loupe = null, seekInput, tim
     ctx.fillStyle = '#0b0d10';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    if (api.frameReady) {
-      const k = api.view.scale * F.PANORAMA / frame.width;
+    const source = live ? video : frame;
+    const sourceWidth = live ? video.videoWidth : frame.width, sourceHeight = live ? video.videoHeight : frame.height;
+    if (api.frameReady && sourceWidth) {
+      const k = api.view.scale * F.PANORAMA / sourceWidth;
       ctx.imageSmoothingEnabled = api.view.scale < 2;
-      ctx.drawImage(frame, -api.view.x * api.view.scale, -api.view.y * api.view.scale, frame.width * k, frame.height * k);
+      ctx.drawImage(source, -api.view.x * api.view.scale, -api.view.y * api.view.scale, sourceWidth * k, sourceHeight * k);
       // the two lenses' halves
       const seam = api.toScreen(0, F.PANORAMA / 2);
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';

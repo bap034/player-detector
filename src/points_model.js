@@ -18,10 +18,12 @@
 //     {corners: {A_back_near: {u, v}, …} in the 2048×2048 panorama frame, frame_s (the panorama time
 //     clicked on), size: {length, width, endzone} in yards, from 'stats' or 'you'}. End zone A is the end
 //     on the camera's left. The camera itself is solved from these (src/field_calibration.js).
-//   - a point's line: where its players stood, placed on the panorama (or absent):
-//     {time_s (the panorama time, on the video's clock), players: [{player_id, u, v}]}, u/v being a
-//     player's feet in the 2048×2048 panorama frame and player_id the stats export's id for the player
-//     (their name stays in the stats, as with moments). Places on the field come from the field's camera.
+//   - a point's line: where its players stood, placed on the panorama (or absent), at one or more moments:
+//     {frames: [{time_s (the panorama time, on the video's clock), players: [{player_id, u, v, guess?}]}]},
+//     earliest first. u/v are a player's feet in the 2048×2048 panorama frame and player_id the stats
+//     export's id for the player (their name stays in the stats, as with moments). guess: true marks a place
+//     the page carried on from a nearby moment and the user hasn't checked. Places on the field come from the
+//     field's camera. An older line, {time_s, players}, reads as one frame.
 //   - end_estimated: the end is a default (the next pull), not a marked goal. An estimated end gives
 //     way when a point starts or moves into it, and fitEstimatedEnds keeps it at the next pull. Marking
 //     or setting the end makes it a real one.
@@ -273,27 +275,37 @@ export function momentTimes(document) {
   return new Map(momentsOf(document).map(moment => [moment.event_id, moment.time_s]));
 }
 
-/** Where a point's players stood ({time_s, players: [{player_id, u, v}]}), or null to forget it. */
-export function setLine(document, id, line) {
-  if (!document.points.some(point => point.id === id)) throw Error(`No point ${id}`);
-  let checked = null;
-  if (line !== null) {
+/** A line's frames, checked and sorted; an older {time_s, players} line reads as one frame. */
+function checkFrames(line) {
+  const frames = Array.isArray(line?.frames) ? line.frames : line && 'players' in line ? [line] : [];
+  const times = new Set();
+  return frames.map(frame => {
+    const time_s = checkTime(frame?.time_s);
+    if (times.has(time_s)) throw Error(`Two frames at ${time_s} s`);
+    times.add(time_s);
     const seen = new Set();
-    const players = (line?.players ?? []).map(player => {
+    const players = (frame?.players ?? []).map(player => {
       if (typeof player?.player_id !== 'string' || !player.player_id) throw Error('A placed player needs a player id');
-      if (seen.has(player.player_id)) throw Error(`Player ${player.player_id} is placed twice`);
+      if (seen.has(player.player_id)) throw Error(`Player ${player.player_id} is placed twice at ${time_s} s`);
       seen.add(player.player_id);
       if (![player.u, player.v].every(x => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 2048)) {
         throw Error(`Invalid place for player ${player.player_id}`);
       }
-      return {player_id: player.player_id, u: Math.round(player.u * 100) / 100, v: Math.round(player.v * 100) / 100};
+      const at = {player_id: player.player_id, u: Math.round(player.u * 100) / 100, v: Math.round(player.v * 100) / 100};
+      return player.guess ? {...at, guess: true} : at;
     });
-    checked = players.length ? {time_s: checkTime(line.time_s), players} : null;
-  }
+    return {time_s, players};
+  }).filter(frame => frame.players.length).sort((a, b) => a.time_s - b.time_s);
+}
+
+/** Where a point's players stood ({frames: [{time_s, players: [{player_id, u, v, guess?}]}]}), or null to forget it. */
+export function setLine(document, id, line) {
+  if (!document.points.some(point => point.id === id)) throw Error(`No point ${id}`);
+  const frames = line === null ? [] : checkFrames(line);
   return {...document, points: document.points.map(point => {
     if (point.id !== id) return point;
     const {line: _, ...rest} = point;
-    return checked ? {...rest, line: checked} : rest;
+    return frames.length ? {...rest, line: {frames}} : rest;
   })};
 }
 

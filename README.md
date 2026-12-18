@@ -36,11 +36,15 @@ panorama's name are saved in this browser with the points.
 
 ## Step 1: mark the points
 
-Once the game video is open, mark each point:
+Once the game video is open, mark each point. Under the picture are the usual media controls (play/pause,
+back and forward 5 s, mute and volume, full screen) and these keys:
 
 | Key | Action |
 | --- | --- |
-| `space` | play / pause |
+| `space` / `k` | play / pause |
+| `⇧M` | mute / unmute (`m` marks a moment) |
+| `f` | full screen |
+| `v` | switch between the game video and the panorama (see "Watching the panorama" in Step 2b) |
 | `w` | **points only**: play just the marked points, skipping the time between them (stops after the last) |
 | `n` | **pull**: start a point at the playhead |
 | `m` | **moment**: the highlighted stats event happens at the playhead (with stats loaded; see Step 2) |
@@ -185,12 +189,34 @@ With the stats, the panorama and the field's corners in, each point's row under 
   them in the picture: on their box, or where their feet are if no box found them. The next player is picked
   for you. A player you can't see can be left out. The map shows where everyone stands. Keys: `1`–`9` pick a
   player, `Delete` takes the picked one off.
-- **−1 s / +1 s** and the time bar pick another moment; the players placed so far are cleared (after asking),
-  since everyone has moved. **Save** keeps where each player's feet were and the stats' id for them; the
-  button then reads `5 of 7 placed`.
+- **Follow them through the point** with `←` / `→` (or **−1 s / +1 s**; the time bar jumps further). At each
+  new moment every player is carried on to whoever is found nearest where they were heading (from their
+  last one or two moments, at up to 10 yd a second), never to the other team. The matching is made for
+  everyone at once, so two players side by side aren't swapped by picking each one's nearest. A carried
+  player is a guess: their tag is dashed with a `?` until you accept it. Click them to accept one, or pick
+  the right player and click the box (whoever had it comes off); `Enter` accepts every guess at this
+  moment. A player nobody is near enough to reads **not found**: click them where they are. Changing a
+  moment makes the guesses after it stale, and they're carried on again when you step back to them.
+  Carrying reaches 3 s at most, so step a second at a time.
+- **Save** keeps every moment worked on: where each player's feet were and the stats' id for them, with the
+  guesses marked. The button then reads `7 of 7 placed, 9 s` (players at the first moment, seconds followed).
 
-Matching is by hand for now: suggestions (who's who from the last point, jersey numbers) and following the
-players through the point come next.
+Telling who's who is by hand at the pull for now: suggestions (who's who from the last point, jersey
+numbers) come next.
+
+### Watching the panorama
+
+With the panorama open, the player's controls have a **Game video / Panorama** switch (`v`) and three
+overlays, each shown or hidden by its own button (the choice is kept in this browser):
+
+- **Panorama** plays the panorama in step with the game video, which stays the clock and the sound.
+  Scroll to zoom, drag to move, click to play or pause.
+- **Field lines** and **Names** are drawn over the panorama only. Veo's follow-cam pans and zooms in ways
+  the page can't measure, so nothing can be placed on it; the panorama's camera is solved from the field's
+  corners. Names come from the point's placed line, moving smoothly between the moments placed (a straight
+  line between moments up to 3 s apart); between placed moments further apart, or outside them, there are
+  none. Players aren't found again while it plays, so there are no live boxes.
+- **Map** shows the field from above with the placed players, over either view.
 
 ## Step 3: export clips
 
@@ -249,8 +275,10 @@ who, and tying the stats' moments to where they happened.
   from the corners: the field frame is in yards (x from A's back line, y from the near sideline, z up), and
   `rotation`·p + `centre` takes a point p from the camera rig's frame to the field (`lens` says whose lens
   numbers were used: `default` Veo's, or `stats` the export's), with each corner's miss in yards.
-- A point's `line` (or `null`): where its players stood, `{time_s, players: [{player_id, u, v}]}`. `u, v` are
-  the player's feet in the panorama frame, `player_id` the stats export's id for them; with the field's
+- A point's `line` (or `null`): where its players stood, moment by moment,
+  `{frames: [{time_s, players: [{player_id, u, v, guess?}]}]}`, earliest first. `u, v` are the player's feet
+  in the panorama frame, `player_id` the stats export's id for them, and `guess: true` a place carried on
+  from a nearby moment that wasn't checked. An older single-moment `{time_s, players}` reads as one frame. With the field's
   camera, Export JSON adds `x_yd, y_yd` (their place on the field), and with the stats loaded `name` and
   `number`. Importing brings the line back.
 - `end_estimated` is `true` when the end is only the next pull (from a suggestion), not a marked goal.
@@ -284,7 +312,7 @@ who, and tying the stats' moments to where they happened.
   panorama picture both dialogs share (a frame at a time, zoom, drag, clicks, the magnifier).
 - `src/detection.js` (pure: tiles, reading the model's output) and `src/person_detector.js` (runs YOLOX-s,
   `models/yolox_s.onnx`, with ONNX Runtime Web from jsDelivr). `src/line_placement.js` (pure: who stands on the
-  field, where in yards, which team) and `src/line_dialog.js`: the Place the line dialog. `models/README.md`
+  field, where in yards, which team, who followed whom to the next moment) and `src/line_dialog.js`: the Place the line dialog. `models/README.md`
   says where the model comes from and its licence (Apache-2.0).
 - `src/pull_detector.js`: camera-pan measurement, pull suggestions and estimated ends. Pure functions, no DOM.
 - `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
@@ -293,6 +321,8 @@ who, and tying the stats' moments to where they happened.
   detector, adjusting the speed to what the browser can deliver.
 - `test/fixtures/veo_pan_16x.json`: per-second pan numbers (no footage) from a real Veo clip, with its
   hand-marked pulls, so the detector is checked against real data.
+- `src/game_view.js`: the player's picture and controls: media controls, the game video / panorama switch,
+  and the overlays.
 - `src/app.js`, `index.html`, `src/style.css`: the page. No framework, no build step.
 - `test/`: `npm test` (node's built-in test runner; Node 20+). The clip tests cut a made-up movie (a sample
   table over fake bytes), so no footage is needed.
