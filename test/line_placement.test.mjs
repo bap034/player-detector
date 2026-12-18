@@ -125,18 +125,69 @@ test('players follow the nearest people as a whole, not one by one', () => {
   assert.deepEqual(P.assign([[4, 1, 3], [2, 0, 5], [3, 2, 2]]), [1, 0, 2]);
 });
 
-test('a match is doubtful when two players could as well have swapped', () => {
-  const person = (x, y, team = 'us') => ({x, y, team});
-  // A and B expected 1 yd apart, two people found between them: swapping costs almost nothing
-  let wanted = [{id: 'A', x: 10, y: 0, dt: 1}, {id: 'B', x: 11, y: 0, dt: 1}];
-  let people = [person(10.4, 0), person(10.6, 0)];
-  let matches = P.follow(wanted, people);
-  assert.deepEqual(P.doubtful(wanted, people, matches), [['A', 'B']]);
-  // far apart and each on their own person: sure
-  wanted = [{id: 'A', x: 10, y: 0, dt: 1}, {id: 'B', x: 30, y: 0, dt: 1}];
-  people = [person(10.5, 0), person(29.5, 0)];
-  matches = P.follow(wanted, people);
-  assert.equal(P.doubtful(wanted, people, matches).length, 0);
+test('the tracker follows a running player through a missed look, and says when one is lost', () => {
+  const person = (x, y, {team = 'us', score = 0.9} = {}) => ({x, y, team, box: {score}});
+  const tracker = P.createTracker([{id: 'A', x: 10, y: 20, t: 0, vx: 6, vy: 0}, {id: 'B', x: 50, y: 10, t: 0}]);
+  // A runs 6 yd/s; at 0.5 s the finder misses A, and A is carried on along their path
+  let r = P.trackStep(tracker, 0.25, [person(11.5, 20), person(50, 10)]);
+  assert.deepEqual([...r.placed.keys()].sort(), ['A', 'B']);
+  r = P.trackStep(tracker, 0.5, [person(50, 10)]);
+  assert.equal(r.placed.has('A'), false);
+  assert.deepEqual(r.lost, []);
+  r = P.trackStep(tracker, 0.75, [person(14.6, 20.3), person(50, 10)]);
+  assert.equal(r.placed.get('A').index, 0);
+  // B goes unseen: lost once, after 2 s
+  const lostAt = [];
+  for (let t = 1; t <= 3.5; t += 0.25) {
+    r = P.trackStep(tracker, t, [person(14.6 + 6 * (t - 0.75), 20)]);
+    if (r.lost.length) lostAt.push([t, ...r.lost]);
+  }
+  assert.deepEqual(lostAt, [[2.75, 'B']]);
+});
+
+test('the tracker tries less sure boxes, shares a box between players together, and the other team last', () => {
+  const person = (x, y, {team = 'us', score = 0.9} = {}) => ({x, y, team, box: {score}});
+  // no sure box near A: a faint one, close in, will do
+  let tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}]);
+  let r = P.trackStep(tracker, 0.25, [person(10.3, 10, {score: 0.15}), person(30, 10)]);
+  assert.deepEqual(r.placed.get('A'), {index: 0, faint: true, shared: false});
+  // A and B side by side, one box for both
+  tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}, {id: 'B', x: 10.8, y: 10, t: 0}]);
+  r = P.trackStep(tracker, 0.25, [person(10.4, 10)]);
+  assert.equal(r.placed.get('A').index, 0);
+  assert.equal(r.placed.get('B').index, 0);
+  assert.ok(r.placed.get('A').shared || r.placed.get('B').shared);
+  // the other team's box only when ours is nowhere: they're hidden behind the player marking them
+  tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}]);
+  r = P.trackStep(tracker, 0.25, [person(10.2, 10, {team: 'them'}), person(11, 10)]);
+  assert.equal(r.placed.get('A').index, 1);
+  r = P.trackStep(tracker, 0.5, [person(10.9, 10, {team: 'them'})]);
+  assert.equal(r.placed.get('A').behind, true);
+});
+
+test('the tracker says when two players close together could as well have swapped, once in a while', () => {
+  const person = (x, y) => ({x, y, team: 'us', box: {score: 0.9}});
+  const tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}, {id: 'B', x: 11, y: 10, t: 0}]);
+  let r = P.trackStep(tracker, 0.25, [person(10.45, 10), person(10.55, 10)]);
+  assert.deepEqual(r.pairs, [['A', 'B']]);
+  r = P.trackStep(tracker, 0.5, [person(10.45, 10), person(10.55, 10)]);
+  assert.deepEqual(r.pairs, []);   // asked about a moment ago
+  // apart and each on their own: no doubt
+  const apart = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}, {id: 'B', x: 30, y: 10, t: 0}]);
+  assert.deepEqual(P.trackStep(apart, 0.25, [person(10.2, 10), person(29.8, 10)]).pairs, []);
+});
+
+test('the tracker can run backwards in time, and players placed by hand restart from there', () => {
+  const person = (x, y) => ({x, y, team: 'us', box: {score: 0.9}});
+  const tracker = P.createTracker([{id: 'A', x: 20, y: 10, t: 5, vx: 4, vy: 0}]);
+  // going back, A was further back along the field
+  const r = P.trackStep(tracker, 4.75, [person(19, 10), person(21, 10)]);
+  assert.equal(r.placed.get('A').index, 0);
+  P.placeTrack(tracker, {id: 'A', x: 40, y: 5, t: 4.75}, {x: 39, y: 5, t: 4.25});
+  const track = tracker.tracks.get('A');
+  assert.deepEqual([track.x, track.vx, track.seen], [40, 2, 4.75]);
+  P.dropTrack(tracker, 'A');
+  assert.equal(tracker.tracks.size, 0);
 });
 
 test('a placed player moves smoothly between the moments they were placed at', () => {

@@ -192,26 +192,6 @@ function followCost(want, person, reach, offTeam) {
   return d <= reach ? d : FAR;
 }
 
-/**
- * The pairs of players whose matches from follow() could as well have been swapped: who would cost less
- * than `margin` yards more in all with each other's people. wanted, people and matches as for follow.
- * [[id, id]].
- */
-export function doubtful(wanted, people, matches, {speed = 10, slack = 1.5, offTeam = 2, margin = 0.5} = {}) {
-  const byId = new Map(wanted.map(want => [want.id, want]));
-  const cost = (want, person) => followCost(want, person, slack + speed * want.dt, offTeam);
-  const found = [];
-  for (let a = 0; a < matches.length; a++) {
-    const wa = byId.get(matches[a].id), pa = people[matches[a].index];
-    for (let b = a + 1; b < matches.length; b++) {
-      const wb = byId.get(matches[b].id), pb = people[matches[b].index];
-      const swapped = cost(wa, pb) + cost(wb, pa);
-      if (swapped < FAR && swapped - (cost(wa, pa) + cost(wb, pb)) < margin) found.push([wa.id, wb.id]);
-    }
-  }
-  return found;
-}
-
 /** The least-cost matching of rows to columns (rows ≤ columns; Hungarian method): the column for each row. */
 export function assign(cost) {
   const n = cost.length, m = cost[0].length;
@@ -270,4 +250,182 @@ export function playersAt(frames, t, {hold = 0.6, maxGap = 3} = {}) {
     if (near) found.push({player_id: id, u: near.u, v: near.v, guess: Boolean(near.guess)});
   }
   return found;
+}
+
+// ---- following players through a point, several times a second
+
+/**
+ * A tracker for following players through a point (as multi-person trackers like ByteTrack do): it looks
+ * several times a second, so players move a yard or two between looks; it tries the boxes the finder was
+ * less sure of for players with no sure box; it keeps a player it can't see on their path for a while and
+ * picks them up again near it; and it lets two players share one box while they stand together.
+ * players: [{id, x, y, t}] (yards, seconds), with optional vx, vy (yards a second). options: TRACKING's,
+ * and fit: the camera solved from the field's corners (to compare places in the picture: see apart). Returns the state that
+ * trackStep carries on. Time can run backwards as well as forwards.
+ */
+export function createTracker(players, options = {}) {
+  const tracks = new Map();
+  for (const player of players) addTrack({tracks}, player);
+  return {tracks, options: {...TRACKING, ...options}, asked: new Map()};
+}
+
+/**
+ * How far a person is from where a player is expected, in yards at a standing player's scale in the picture:
+ * the camera sees across the field, so a few pixels' error in where the feet are is a yard or more in depth
+ * on the far side, and comparing in the picture weighs that fairly. Yards on the field without a camera fit.
+ */
+function apart(state, want, person) {
+  const fit = state.options.fit;
+  if (fit && person.expected && person.u != null) {
+    const seen = F.fieldToPixels(fit, {x: want.x, y: want.y}).find(at => at.lens === person.lens);
+    if (seen) return Math.hypot(seen.u - person.u, seen.v - person.v) / person.expected * PERSON_YARDS;
+  }
+  return Math.hypot(person.x - want.x, person.y - want.y);
+}
+
+export const TRACKING = {
+  slack: 1.5,       // yards: a sure box this far from where a player is expected is still them
+  grow: 4,          // yards a second the reach grows while a player isn't seen
+  maxReach: 8,      // yards: the most it grows to
+  maxSpeed: 10,     // yards a second
+  smooth: 0.7,      // how far a match moves a player from where expected to where seen (1: all the way)
+  steer: 0.35,      // how much of what's left changes their speed
+  fade: 0.85,       // a player not seen keeps this much of their speed each look
+  sure: 0.3,        // a box at least this sure is a sure box
+  faint: 0.1,       // boxes from here up are tried for players with no sure box
+  faintSlack: 1,    // and only this close (plus grow)
+  unknown: 1,       // yards a box of neither colour costs
+  together: 1.5,    // yards: players this close can share one box
+  lostAfter: 2,     // seconds unseen before a player is reported lost
+  forgetAfter: 4,   // seconds unseen before they're no longer looked for
+  doubt: 0.4,       // yards: two players whose swap would cost less than this more are reported
+  close: 2,         // yards: and only when they were expected this close together
+  askAgain: 3,      // seconds before the same pair is reported again
+};
+
+function addTrack(state, {id, x, y, t, vx = 0, vy = 0}) {
+  state.tracks.set(id, {id, x, y, vx, vy, t, seen: t, lostSaid: false});
+}
+
+/** Puts a player where the user placed them (restarting their speed from `from`, {x, y, t}, if given). */
+export function placeTrack(state, {id, x, y, t}, from = null) {
+  const dt = from ? t - from.t : 0;
+  let vx = dt > 0 ? (x - from.x) / dt : 0, vy = dt > 0 ? (y - from.y) / dt : 0;
+  const speed = Math.hypot(vx, vy), max = state.options.maxSpeed;
+  if (speed > max) { vx *= max / speed; vy *= max / speed; }
+  addTrack(state, {id, x, y, t, vx, vy});
+}
+
+/** Takes a player out of the tracker (the user took them off the picture). */
+export function dropTrack(state, id) {
+  state.tracks.delete(id);
+}
+
+/**
+ * One look at time t: people as onField gives them, each with a team and box.score.
+ * Returns {placed: Map id → {index, faint, shared, behind}, lost: [ids lost for lostAfter seconds, once each],
+ * pairs: [[id, id]] that could as well have swapped}. Players not placed are carried on along their path.
+ */
+export function trackStep(state, t, people, {only = null} = {}) {
+  const o = state.options;
+  const live = [...state.tracks.values()].filter(track => Math.abs(t - track.seen) <= o.forgetAfter && (!only || only.has(track.id)));
+  // where each is expected now
+  const expected = live.map(track => {
+    const dt = t - track.t;
+    return {track, x: track.x + track.vx * dt, y: track.y + track.vy * dt, unseen: Math.abs(t - track.seen)};
+  });
+  const placed = new Map();
+  const used = new Set();
+  const teamCost = person => person.team === 'us' || person.team === 'them' ? 0 : o.unknown;
+  const match = (rows, slack, pick) => {
+    const columns = people.map((person, index) => index).filter(index => !used.has(index) && pick(people[index]));
+    if (!rows.length || !columns.length) return [];
+    const cost = rows.map((want, i) => [
+      ...columns.map(index => {
+        const person = people[index];
+        const reach = Math.min(o.maxReach, slack + o.grow * want.unseen);
+        const d = apart(state, want, person);
+        return d <= reach ? d + teamCost(person) : FAR;
+      }),
+      ...rows.map((_, j) => j === i ? Math.min(o.maxReach, slack + o.grow * want.unseen) + o.unknown : FAR),
+    ]);
+    return assign(cost).flatMap((column, i) => column < columns.length && cost[i][column] < FAR
+      ? [{want: rows[i], index: columns[column], cost: cost[i][column]}] : []);
+  };
+  const ours = person => person.team !== 'them';
+  const score = person => person.box?.score ?? 1;
+  const take = (matches, how) => {
+    for (const m of matches) { placed.set(m.want.track.id, {index: m.index, faint: false, shared: false, ...how}); used.add(m.index); }
+  };
+  const waiting = () => expected.filter(want => !placed.has(want.track.id));
+  // 1: sure boxes not in the other team's colour; 2: the less sure ones, closer in
+  take(match(expected, o.slack, person => ours(person) && score(person) >= o.sure), {});
+  take(match(waiting(), o.faintSlack, person => ours(person) && score(person) >= o.faint), {faint: true});
+  // 3: two players standing together in one box: share it
+  for (const want of expected) {
+    if (placed.has(want.track.id)) continue;
+    let best = null;
+    for (const other of expected) {
+      const at = placed.get(other.track.id);
+      if (!at || at.shared || at.behind) continue;
+      const person = people[at.index];
+      const gap = Math.hypot(other.x - want.x, other.y - want.y);
+      const d = apart(state, want, person);
+      if (gap <= o.together && d <= o.together && (!best || d < best.d)) best = {d, index: at.index};
+    }
+    if (best) placed.set(want.track.id, {index: best.index, faint: false, shared: true});
+  }
+  // 4: hidden behind the player marking them: that player's box, close in
+  take(match(waiting(), o.faintSlack, person => !ours(person) && score(person) >= o.sure), {behind: true});
+  // move everyone on
+  for (const want of expected) {
+    const track = want.track;
+    const dt = t - track.t;
+    const at = placed.get(track.id);
+    if (at) {
+      const person = people[at.index];
+      const rx = person.x - want.x, ry = person.y - want.y;
+      track.x = want.x + o.smooth * rx;
+      track.y = want.y + o.smooth * ry;
+      if (dt !== 0) {
+        track.vx += o.steer * rx / dt;
+        track.vy += o.steer * ry / dt;
+        const speed = Math.hypot(track.vx, track.vy);
+        if (speed > o.maxSpeed) { track.vx *= o.maxSpeed / speed; track.vy *= o.maxSpeed / speed; }
+      }
+      track.seen = t;
+      track.lostSaid = false;
+    } else {
+      track.x = want.x;
+      track.y = want.y;
+      track.vx *= o.fade;
+      track.vy *= o.fade;
+    }
+    track.t = t;
+  }
+  const lost = [];
+  for (const want of expected) {
+    const track = want.track;
+    if (!placed.has(track.id) && Math.abs(t - track.seen) >= o.lostAfter && !track.lostSaid) {
+      track.lostSaid = true;
+      lost.push(track.id);
+    }
+  }
+  // could two have swapped? (only sure, separate boxes; each pair once in askAgain seconds)
+  const pairs = [];
+  const sure = expected.filter(want => { const at = placed.get(want.track.id); return at && !at.shared && !at.behind && !at.faint; });
+  for (let a = 0; a < sure.length; a++) {
+    for (let b = a + 1; b < sure.length; b++) {
+      const wa = sure[a], wb = sure[b];
+      if (Math.hypot(wa.x - wb.x, wa.y - wb.y) > o.close) continue;
+      const pa = people[placed.get(wa.track.id).index], pb = people[placed.get(wb.track.id).index];
+      const d = (want, person) => apart(state, want, person);
+      if (d(wa, pb) + d(wb, pa) - (d(wa, pa) + d(wb, pb)) >= o.doubt) continue;
+      const key = [wa.track.id, wb.track.id].sort().join();
+      if (state.asked.get(key) > t - o.askAgain) continue;
+      state.asked.set(key, t);
+      pairs.push([wa.track.id, wb.track.id]);
+    }
+  }
+  return {placed, lost, pairs};
 }

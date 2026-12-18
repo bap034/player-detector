@@ -6,8 +6,9 @@
 // The user can step through the point a second at a time: at each new moment, every player is carried on to
 // whoever is found nearest where they were heading (src/line_placement.js: predict, follow), as a guess to
 // check. A player nobody is near enough is left for the user to click. Each moment worked on is a frame.
-// Follow does the stepping itself, to the point's end, and stops to ask when it loses a player or two
-// players could have swapped (src/line_placement.js: doubtful).
+// Follow does the stepping itself, four looks a second, to the point's end, with a tracker that keeps players
+// it can't see for a moment (src/line_placement.js: createTracker, trackStep), and stops to ask when it has
+// lost a player for 2 s or two players could have swapped.
 import * as F from './field_calibration.js';
 import * as P from './line_placement.js';
 import {detectPeople} from './person_detector.js';
@@ -41,7 +42,7 @@ export function openLineDialog({file, fit, size, colors, players, saved, at_s, u
     players: new Map(frame.players.filter(p => known.has(p.player_id)).map(p => [p.player_id, {u: p.u, v: p.v, guess: Boolean(p.guess)}])),
   }]));
   s = {
-    fit, size, colors, players, onSave, frames, until_s, following: null, doubts: new Set(), asked: new Map(), onFound: null,
+    fit, size, colors, players, onSave, frames, until_s, following: null, tracker: null, doubts: new Set(), asked: new Map(), onFound: null,
     selected: null, changed: false, people: [], cache: new Map(), token: 0, areas: P.searchAreas(fit, size),
   };
   $('line-title').textContent = title;
@@ -95,6 +96,7 @@ function forgetGuessesAfter(time_s) {
 }
 
 function changedHere(frame) {
+  if (s.tracker) s.tracker.stale = true;
   forgetGuessesAfter(frame.time_s);
   if (!frame.players.size && frame.carried === false) s.frames.delete(keyOf(frame.time_s));
   s.changed = true;
@@ -149,10 +151,9 @@ function goTo(seconds) {
  */
 function carry() {
   const frame = here(true);
-  const result = frame.carried ? null : carryTo(frame);
+  if (!frame.carried) carryTo(frame);
   if (!frame.players.size) s.frames.delete(keyOf(frame.time_s));
   if (placedHere().has(s.selected)) s.selected = nextUnplaced(s.selected);
-  return result;
 }
 
 function carryTo(frame) {
@@ -172,52 +173,98 @@ function carryTo(frame) {
   }
   const taken = [...frame.players.values()];
   const free = s.people.filter(person => !taken.some(spot => Math.hypot(spot.u - person.u, spot.v - person.v) < 0.5));
-  const matches = P.follow(wanted, free);
-  for (const {id, index} of matches) {
+  for (const {id, index} of P.follow(wanted, free)) {
     frame.players.set(id, {u: free[index].u, v: free[index].v, guess: true});
     s.changed = true;
   }
-  // lost: nobody near enough for 2 s running (a player hidden behind another for a second is carried on
-  // from where they were last seen). Asked about once: a second later they're past it.
-  const lost = wanted.filter(want => want.dt > 1.5 && want.dt <= 2.5 && !frame.players.has(want.id)).map(want => want.id);
-  return {lost, pairs: P.doubtful(wanted, free, matches)};
 }
 
 // ---- following on its own
 
-const STEP = 1;       // seconds between moments
-const ASK_AGAIN = 3;  // seconds before asking about the same player again
+const STEP = 0.25;   // seconds between looks while following (players move a yard or two)
+const KEEP = 0.45;   // seconds between the moments kept from following (the rest are between them)
 
 /**
- * Steps on through the point a second at a time, carrying the players on, until the point ends, nobody is
- * left to follow, or it loses a player or isn't sure who's who: then it stops at that moment and says so.
+ * The tracker (src/line_placement.js: createTracker), started from the moments worked on so far: each player
+ * from where they were last placed, up to 4 s before t, and how fast they were going then.
+ */
+function trackerFrom(t) {
+  const tracker = P.createTracker([], {fit: s.fit});
+  tracker.asked = s.asked;
+  const sorted = [...s.frames.values()].filter(frame => frame.time_s <= t + 1e-6).sort((a, b) => a.time_s - b.time_s);
+  for (const player of s.players) {
+    const spots = [];
+    for (const frame of sorted) {
+      const at = frame.players.get(player.id);
+      const ground = at && F.pixelToField(s.fit, at.u, at.v);
+      if (ground && frame.time_s >= t - tracker.options.forgetAfter) spots.push({t: frame.time_s, x: ground.x, y: ground.y});
+    }
+    const last = spots[spots.length - 1];
+    if (!last) continue;
+    const from = spots.slice().reverse().find(spot => last.t - spot.t >= 0.4 && last.t - spot.t <= 1.5) ?? null;
+    P.placeTrack(tracker, {id: player.id, ...last}, from);
+    // already missing when Follow starts again: not asked about a second time
+    if (t - last.t >= 1) tracker.tracks.get(player.id).lostSaid = true;
+  }
+  return tracker;
+}
+
+/**
+ * Follows the players through the point on its own, several looks a second, until the point ends, or it
+ * loses a player or isn't sure who's who: then it stops at that moment and says so.
  */
 async function startFollowing() {
   if (!s || s.following) return;
+  // carrying on from where it stopped, with nothing changed: the same tracker, which knows how fast everyone was going
+  const same = s.tracker && !s.tracker.stale && keyOf(s.tracker.at) === keyOf(s.stage.time);
+  const tracker = s.tracker = same ? s.tracker : trackerFrom(s.stage.time);
+  if (!tracker.tracks.size) { setFindState('Place the players first, then Follow.'); return; }
   const run = s.following = {};
+  let lastKept = s.stage.time;
+  const between = [];   // moments looked at but not kept (shown while following, dropped after)
   render();
   let why = null;
   while (s && s.following === run) {
-    if (!placedHere().size) { why = 'Place the players first, then Follow.'; break; }
-    const next = keyOf(s.stage.time) / 1000 + STEP;
+    const next = Math.round((s.stage.time + STEP) * 1000) / 1000;
     if (next > Math.min(s.until_s, s.stage.video.duration - 0.1)) { why = `Followed to the end of the point (${clock(s.stage.time)}).`; break; }
     const found = new Promise(resolve => { s.onFound = resolve; });
     goTo(next);
     const result = await found;
-    if (!s || s.following !== run) return;
+    if (!s || s.following !== run) {
+      if (s) { dropBetween(between); render(); }
+      return;
+    }
     if (result.error) { why = `Stopped: couldn't find the players (${result.error}).`; break; }
-    // not sure who's who: each pair asked about once in ASK_AGAIN seconds
-    const now = s.stage.time;
-    const pairs = (result.pairs ?? []).filter(pair => !(s.asked.get(pair.slice().sort().join()) > now - ASK_AGAIN));
-    result.doubtful = [...new Set(pairs.flat())];
-    const ask = [...new Set([...(result.lost ?? []), ...result.doubtful])];
+    const t = s.stage.time;
+    const {placed, lost, pairs} = P.trackStep(tracker, t, s.people);
+    tracker.at = t;
+    const frame = here(true);
+    frame.carried = true;
+    for (const [id, at] of placed) {
+      if (frame.players.get(id)?.guess === false) continue;   // placed here by the user before
+      const person = s.people[at.index];
+      frame.players.set(id, {u: person.u, v: person.v, guess: true});
+    }
+    const doubtful = [...new Set(pairs.flat())];
+    const ask = [...new Set([...lost, ...doubtful])];
+    // keep a moment every half second or so, and every moment it stops at
+    if (!ask.length && t - lastKept < KEEP && ![...frame.players.values()].some(at => !at.guess)) {
+      between.push(keyOf(frame.time_s));
+    } else if (frame.players.size) {
+      lastKept = t;
+      s.changed = true;
+    } else {
+      s.frames.delete(keyOf(frame.time_s));
+    }
+    s.lastShown = frame.players;
+    setFindState(`Following… ${clock(t)} (F to stop)`);
+    render();
     if (ask.length) {
-      for (const pair of pairs) s.asked.set(pair.slice().sort().join(), now);
       s.doubts = new Set(ask);
-      const names = ids => s.players.filter(player => ids?.includes(player.id))
+      const names = ids => s.players.filter(player => ids.includes(player.id))
         .map(player => player.number ? `${player.number} ${player.name}` : player.name).join(', ');
-      why = `Stopped at ${clock(s.stage.time)}.` + (result.lost?.length ? ` Lost: ${names(result.lost)}.` : '') +
-        (result.doubtful?.length ? ` Not sure who's who: ${names(result.doubtful)}.` : '') +
+      why = `Stopped at ${clock(t)}.` + (lost.length ? ` Lost: ${names(lost)}.` : '') +
+        (doubtful.length ? ` Not sure who's who: ${names(doubtful)}.` : '') +
         ' Click each where they are (pick them in the list first), then Follow to carry on.';
       s.selected = s.players.find(player => ask.includes(player.id))?.id ?? s.selected;
       break;
@@ -225,8 +272,20 @@ async function startFollowing() {
   }
   if (s?.following === run) {
     s.following = null;
+    dropBetween(between);
     if (why) setFindState(why);
     render();
+  } else if (s) {
+    dropBetween(between);
+  }
+}
+
+/** Drops the moments Follow looked at between the ones it keeps (all but the one shown, and any changed since). */
+function dropBetween(keys) {
+  const shown = keyOf(s.stage.time);
+  for (const key of keys) {
+    const frame = s.frames.get(key);
+    if (key !== shown && frame && ![...frame.players.values()].some(at => !at.guess)) s.frames.delete(key);
   }
 }
 
@@ -255,22 +314,22 @@ async function find() {
   const token = ++s.token;
   if (s.cache.has(key)) {
     s.people = s.cache.get(key);
-    const result = carry();
+    if (!s.following) carry();
     render();
-    reportFound(result);
+    reportFound({});
     return;
   }
   s.people = [];
   const frame = s.stage.frame;
   const k = frame.width / F.PANORAMA;   // frame pixels per panorama pixel (1 for Veo's 2048 panorama)
-  setFindState(loadedOnce ? 'Finding the players…' : 'Loading the player finder (about 65 MB the first time; your browser keeps it)…');
+  if (!s.following) setFindState(loadedOnce ? 'Finding the players…' : 'Loading the player finder (about 65 MB the first time; your browser keeps it)…');
   render();
   try {
     const areas = s.areas.map(a => ({x: a.x * k, y: a.y * k, w: a.w * k, h: a.h * k, lens: a.lens}));
     const found = await detectPeople(frame, areas, {
       onProgress: (done, total) => {
         loadedOnce = true;
-        if (s && token === s.token) setFindState(`Finding the players… ${Math.round(done / total * 100)}%`);
+        if (s && token === s.token && !s.following) setFindState(`Finding the players… ${Math.round(done / total * 100)}%`);
       },
     });
     if (!s || token !== s.token) return;
@@ -285,13 +344,13 @@ async function find() {
     people.forEach((person, index) => { person.team = teams[index].team; });
     s.cache.set(key, people);
     s.people = people;
-    const result = carry();
+    if (!s.following) carry();
     const ours = people.filter(person => person.team === 'us').length;
-    setFindState(s.colors.us && s.colors.them
+    if (!s.following) setFindState(s.colors.us && s.colors.them
       ? `Found ${ours} of your team's players and ${people.length - ours} others on the field.`
       : `Found ${people.length} people on the field. Set both team colours in the setup to tell the teams apart.`);
     render();
-    reportFound(result);
+    reportFound({});
   } catch (error) {
     if (s && token === s.token) {
       setFindState(`Couldn't find the players: ${error.message}. You can still click each player where they stand.`);
@@ -311,7 +370,8 @@ const label = player => player.number ? String(player.number) : player.name.spli
 function drawOverlay(ctx, stage) {
   if (!s) return;
   if ($('line-lines').checked) drawFieldLines(ctx, stage, s.fit, s.size, 'rgba(61,139,253,0.45)');
-  const placed = placedHere();
+  // while Follow looks at the next moment, the players stay where it last put them
+  const placed = s.following && !here() ? (s.lastShown ?? NONE) : placedHere();
   const taken = [...placed.values()];
   if ($('line-boxes').checked) {
     for (const person of s.people) {

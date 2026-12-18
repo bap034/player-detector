@@ -189,13 +189,22 @@ With the stats, the panorama and the field's corners in, each point's row under 
   them in the picture: on their box, or where their feet are if no box found them. The next player is picked
   for you. A player you can't see can be left out. The map shows where everyone stands. Keys: `1`–`9` pick a
   player, `Delete` takes the picked one off.
-- **Follow** (`F`) then carries them through the point on its own, a second at a time, to the point's end.
-  It **stops to ask** when it has lost someone for 2 s (nobody near enough: a player hidden behind another
-  for a second is carried on), or isn't sure who's who: two players who could as well have swapped people
-  (it asks about the same two at most once every 3 s).
-  Those players read **lost** or **check** in the list, in orange, and the first is picked: click each where
-  they are, then Follow again to carry on (with nothing changed, it carries on from its guesses). Clicking a
-  player, or Stop, stops it.
+- **Follow** (`F`) then carries them through the point on its own, to the point's end. It looks four times
+  a second, so players move only a yard or two between looks, the way multi-person trackers (ByteTrack and
+  the like) work:
+  - each player goes to the nearest box where they're expected, compared in the picture rather than on the
+    field (a few pixels on the far side is a yard or more of depth), for everyone at once;
+  - a player with no sure box gets a less sure one close by; two players standing together can share one
+    box; one hidden behind the player marking them takes that player's box, as a last resort;
+  - a player not seen keeps going along their path, and is picked up again near it, for up to 4 s.
+
+  It keeps a moment every half second (playback moves the names smoothly between them), and takes about a
+  second per second of play on a computer with WebGPU. It **stops to ask** when it has lost someone for 2 s,
+  or isn't sure who's who: two players close together who could as well have swapped boxes (the same two
+  at most once every 3 s). Those players read **lost** or **check** in the list, in orange, and the first is
+  picked: click each where they are, then Follow again to carry on (with nothing changed, it carries on
+  where it was). Clicking a player, or Stop, stops it. Who's who in a tight pack can't be told from where
+  people stand alone: that's what it asks about.
 - You can also **step by hand** with `←` / `→` (or **−1 s / +1 s**; the time bar jumps further). At each
   new moment every player is carried on to whoever is found nearest where they were heading (from their
   last one or two moments, at up to 10 yd a second), never to the other team. The matching is made for
@@ -205,7 +214,6 @@ With the stats, the panorama and the field's corners in, each point's row under 
   moment. A player nobody is near enough to reads **not found**: click them where they are. Changing a
   moment makes the guesses after it stale, and they're carried on again when you step back to them.
   Carrying reaches 3 s at most, so step a second at a time.
-  Following takes about a third of a second per second of play on a computer with WebGPU.
 - **Save** keeps every moment worked on: where each player's feet were and the stats' id for them, with the
   guesses marked. The button then reads `7 of 7 placed, 9 s` (players at the first moment, seconds followed).
 
