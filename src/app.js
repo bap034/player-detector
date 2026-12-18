@@ -931,7 +931,7 @@ function openLine(point) {
     file: panoramaFile, fit: fieldFit().fit, size: fieldSize().size,
     colors: {us: teams.us.color, them: teams.them.color},
     players: statsPoint.line.map(player => ({id: String(player.id), name: player.name, number: player.number})),
-    saved: point.line ?? null, at_s: point.start_s,
+    saved: point.line ?? null, at_s: point.start_s, until_s: pointEnd(point),
     title: `Place the line: point ${number}${side}`,
     onSave: line => {
       const frames = line.frames.length;
@@ -941,6 +941,13 @@ function openLine(point) {
         frames ? `Point ${number}: ${count} player${count === 1 ? '' : 's'} placed${span}` : `Point ${number}: line cleared`));
     },
   });
+}
+
+/** When a point ends: its goal, else the next point's start, else the end of the video. */
+function pointEnd(point) {
+  if (point.end_s != null) return point.end_s;
+  const next = doc.points.filter(other => other.start_s > point.start_s).sort((a, b) => a.start_s - b.start_s)[0];
+  return next ? next.start_s : video.duration || Infinity;
 }
 
 /** Opens the panorama to check its length, and remembers it with the points. */

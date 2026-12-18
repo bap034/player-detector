@@ -125,6 +125,20 @@ test('players follow the nearest people as a whole, not one by one', () => {
   assert.deepEqual(P.assign([[4, 1, 3], [2, 0, 5], [3, 2, 2]]), [1, 0, 2]);
 });
 
+test('a match is doubtful when two players could as well have swapped', () => {
+  const person = (x, y, team = 'us') => ({x, y, team});
+  // A and B expected 1 yd apart, two people found between them: swapping costs almost nothing
+  let wanted = [{id: 'A', x: 10, y: 0, dt: 1}, {id: 'B', x: 11, y: 0, dt: 1}];
+  let people = [person(10.4, 0), person(10.6, 0)];
+  let matches = P.follow(wanted, people);
+  assert.deepEqual(P.doubtful(wanted, people, matches), [['A', 'B']]);
+  // far apart and each on their own person: sure
+  wanted = [{id: 'A', x: 10, y: 0, dt: 1}, {id: 'B', x: 30, y: 0, dt: 1}];
+  people = [person(10.5, 0), person(29.5, 0)];
+  matches = P.follow(wanted, people);
+  assert.equal(P.doubtful(wanted, people, matches).length, 0);
+});
+
 test('a placed player moves smoothly between the moments they were placed at', () => {
   const frames = [
     {time_s: 10, players: [{player_id: 'a', u: 100, v: 1500}, {player_id: 'b', u: 50, v: 50}]},

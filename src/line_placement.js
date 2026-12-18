@@ -178,18 +178,38 @@ export function predict(history, t, {maxGap = 3, maxSpeed = 10} = {}) {
  */
 export function follow(wanted, people, {speed = 10, slack = 1.5, offTeam = 2} = {}) {
   if (!wanted.length || !people.length) return [];
-  const FAR = 1e6;
   const reach = wanted.map(want => slack + speed * want.dt);
+  const d = (i, person) => followCost(wanted[i], person, reach[i], offTeam);
   // one column per person, then one "nobody" column per player, costing their reach
-  const cost = wanted.map((want, i) => [
-    ...people.map(person => {
-      if (person.team === 'them') return FAR;
-      const d = Math.hypot(person.x - want.x, person.y - want.y) + (person.team === 'us' || person.team == null ? 0 : offTeam);
-      return d <= reach[i] ? d : FAR;
-    }),
-    ...wanted.map((_, j) => j === i ? reach[i] : FAR),
-  ]);
+  const cost = wanted.map((want, i) => [...people.map(person => d(i, person)), ...wanted.map((_, j) => j === i ? reach[i] : FAR)]);
   return assign(cost).flatMap((column, i) => column < people.length && cost[i][column] < FAR ? [{id: wanted[i].id, index: column}] : []);
+}
+
+const FAR = 1e6;
+function followCost(want, person, reach, offTeam) {
+  if (person.team === 'them') return FAR;
+  const d = Math.hypot(person.x - want.x, person.y - want.y) + (person.team === 'us' || person.team == null ? 0 : offTeam);
+  return d <= reach ? d : FAR;
+}
+
+/**
+ * The pairs of players whose matches from follow() could as well have been swapped: who would cost less
+ * than `margin` yards more in all with each other's people. wanted, people and matches as for follow.
+ * [[id, id]].
+ */
+export function doubtful(wanted, people, matches, {speed = 10, slack = 1.5, offTeam = 2, margin = 0.5} = {}) {
+  const byId = new Map(wanted.map(want => [want.id, want]));
+  const cost = (want, person) => followCost(want, person, slack + speed * want.dt, offTeam);
+  const found = [];
+  for (let a = 0; a < matches.length; a++) {
+    const wa = byId.get(matches[a].id), pa = people[matches[a].index];
+    for (let b = a + 1; b < matches.length; b++) {
+      const wb = byId.get(matches[b].id), pb = people[matches[b].index];
+      const swapped = cost(wa, pb) + cost(wb, pa);
+      if (swapped < FAR && swapped - (cost(wa, pa) + cost(wb, pb)) < margin) found.push([wa.id, wb.id]);
+    }
+  }
+  return found;
 }
 
 /** The least-cost matching of rows to columns (rows ≤ columns; Hungarian method): the column for each row. */

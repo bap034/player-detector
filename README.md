@@ -189,7 +189,14 @@ With the stats, the panorama and the field's corners in, each point's row under 
   them in the picture: on their box, or where their feet are if no box found them. The next player is picked
   for you. A player you can't see can be left out. The map shows where everyone stands. Keys: `1`–`9` pick a
   player, `Delete` takes the picked one off.
-- **Follow them through the point** with `←` / `→` (or **−1 s / +1 s**; the time bar jumps further). At each
+- **Follow** (`F`) then carries them through the point on its own, a second at a time, to the point's end.
+  It **stops to ask** when it has lost someone for 2 s (nobody near enough: a player hidden behind another
+  for a second is carried on), or isn't sure who's who: two players who could as well have swapped people
+  (it asks about the same two at most once every 3 s).
+  Those players read **lost** or **check** in the list, in orange, and the first is picked: click each where
+  they are, then Follow again to carry on (with nothing changed, it carries on from its guesses). Clicking a
+  player, or Stop, stops it.
+- You can also **step by hand** with `←` / `→` (or **−1 s / +1 s**; the time bar jumps further). At each
   new moment every player is carried on to whoever is found nearest where they were heading (from their
   last one or two moments, at up to 10 yd a second), never to the other team. The matching is made for
   everyone at once, so two players side by side aren't swapped by picking each one's nearest. A carried
@@ -198,6 +205,7 @@ With the stats, the panorama and the field's corners in, each point's row under 
   moment. A player nobody is near enough to reads **not found**: click them where they are. Changing a
   moment makes the guesses after it stale, and they're carried on again when you step back to them.
   Carrying reaches 3 s at most, so step a second at a time.
+  Following takes about a third of a second per second of play on a computer with WebGPU.
 - **Save** keeps every moment worked on: where each player's feet were and the stats' id for them, with the
   guesses marked. The button then reads `7 of 7 placed, 9 s` (players at the first moment, seconds followed).
 

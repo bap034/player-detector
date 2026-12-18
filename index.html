@@ -5,29 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612180410">
+<link rel="stylesheet" href="src/style.css?v=202612180559">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612180410",
-    "./src/clips.js": "./src/clips.js?v=202612180410",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612180410",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612180410",
-    "./src/detection.js": "./src/detection.js?v=202612180410",
-    "./src/field_calibration.js": "./src/field_calibration.js?v=202612180410",
-    "./src/field_dialog.js": "./src/field_dialog.js?v=202612180410",
-    "./src/game_view.js": "./src/game_view.js?v=202612180410",
-    "./src/line_dialog.js": "./src/line_dialog.js?v=202612180410",
-    "./src/line_placement.js": "./src/line_placement.js?v=202612180410",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612180410",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612180410",
-    "./src/panorama_stage.js": "./src/panorama_stage.js?v=202612180410",
-    "./src/person_detector.js": "./src/person_detector.js?v=202612180410",
-    "./src/points_model.js": "./src/points_model.js?v=202612180410",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612180410",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612180410",
-    "./src/scanner.js": "./src/scanner.js?v=202612180410",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612180410",
-    "./src/zip.js": "./src/zip.js?v=202612180410"
+    "./src/app.js": "./src/app.js?v=202612180559",
+    "./src/clips.js": "./src/clips.js?v=202612180559",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612180559",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612180559",
+    "./src/detection.js": "./src/detection.js?v=202612180559",
+    "./src/field_calibration.js": "./src/field_calibration.js?v=202612180559",
+    "./src/field_dialog.js": "./src/field_dialog.js?v=202612180559",
+    "./src/game_view.js": "./src/game_view.js?v=202612180559",
+    "./src/line_dialog.js": "./src/line_dialog.js?v=202612180559",
+    "./src/line_placement.js": "./src/line_placement.js?v=202612180559",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612180559",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612180559",
+    "./src/panorama_stage.js": "./src/panorama_stage.js?v=202612180559",
+    "./src/person_detector.js": "./src/person_detector.js?v=202612180559",
+    "./src/points_model.js": "./src/points_model.js?v=202612180559",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612180559",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612180559",
+    "./src/scanner.js": "./src/scanner.js?v=202612180559",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612180559",
+    "./src/zip.js": "./src/zip.js?v=202612180559"
   }
 }</script>
 <!-- release:end -->
@@ -309,8 +309,9 @@
   <h2 id="line-title">Place the line</h2>
   <p class="muted">Pick a player in the list, then click them in the picture: on their box, or where their feet are if
     no box found them. The next player is picked for you. Boxes outlined in your team's colour are your team's
-    players. Step through the point with ← → (1 s): each player is carried on to whoever is nearest, as a guess
-    (dashed) to fix by clicking, or Enter if they're all right. Scroll the picture to zoom; drag to move it.</p>
+    players. Then Follow (F): it steps through the point a second at a time, carrying each player on to whoever
+    is nearest as a guess (dashed), and stops to ask when it loses someone or isn't sure who's who. You can also
+    step by hand with ← → (1 s), and press Enter to accept the guesses at a moment. Scroll the picture to zoom; drag to move it.</p>
   <div class="field-layout">
     <div class="field-view">
       <div class="field-stage" id="line-stage" tabindex="0">
@@ -320,6 +321,7 @@
         <button id="line-back" title="1 s earlier (←)">−1 s</button>
         <input type="range" id="line-seek" min="0" max="1" step="0.1" value="0" aria-label="Moment of the game">
         <button id="line-forward" title="1 s later (→)">+1 s</button>
+        <button id="line-follow" class="primary" title="Follow the players through the point on their own, stopping to ask when unsure (F)">Follow</button>
         <span id="line-time" class="muted"></span>
         <label class="muted"><input type="checkbox" id="line-lines" checked> Field lines</label>
         <label class="muted"><input type="checkbox" id="line-boxes" checked> Boxes</label>

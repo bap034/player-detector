@@ -6,6 +6,8 @@
 // The user can step through the point a second at a time: at each new moment, every player is carried on to
 // whoever is found nearest where they were heading (src/line_placement.js: predict, follow), as a guess to
 // check. A player nobody is near enough is left for the user to click. Each moment worked on is a frame.
+// Follow does the stepping itself, to the point's end, and stops to ask when it loses a player or two
+// players could have swapped (src/line_placement.js: doubtful).
 import * as F from './field_calibration.js';
 import * as P from './line_placement.js';
 import {detectPeople} from './person_detector.js';
@@ -26,9 +28,11 @@ const NONE = new Map();
  * file: the panorama File. fit: the camera solved from the field's corners. size: the field's size.
  * colors: {us, them} jersey colours ('#rrggbb' or null). players: the point's line [{id, name, number}].
  * saved: the point's line as saved ({frames: [{time_s, players: [{player_id, u, v, guess?}]}]}) or null.
- * at_s: the pull. title: the dialog's heading. onSave({frames}) is called on Save.
+ * at_s: the pull; until_s: the point's end (Follow stops there). title: the dialog's heading.
+ * onSave({frames}) is called on Save.
  */
-export function openLineDialog({file, fit, size, colors, players, saved, at_s, title, onSave}) {
+export function openLineDialog({file, fit, size, colors, players, saved, at_s, until_s = Infinity, title, onSave}) {
+  stopFollowing();
   s?.stage?.close();
   const known = new Set(players.map(player => player.id));
   // frames: time (ms) → {time_s, players: Map id → {u, v, guess}, carried (players were carried on to it)}
@@ -37,7 +41,7 @@ export function openLineDialog({file, fit, size, colors, players, saved, at_s, t
     players: new Map(frame.players.filter(p => known.has(p.player_id)).map(p => [p.player_id, {u: p.u, v: p.v, guess: Boolean(p.guess)}])),
   }]));
   s = {
-    fit, size, colors, players, onSave, frames,
+    fit, size, colors, players, onSave, frames, until_s, following: null, doubts: new Set(), asked: new Map(), onFound: null,
     selected: null, changed: false, people: [], cache: new Map(), token: 0, areas: P.searchAreas(fit, size),
   };
   $('line-title').textContent = title;
@@ -97,7 +101,9 @@ function changedHere(frame) {
 }
 
 function place(id, at) {
+  stopFollowing();
   const frame = here(true);
+  s.doubts.delete(id);
   // one player per spot: whoever stood here before is taken off it
   for (const [other, spot] of frame.players) {
     if (other !== id && Math.hypot(spot.u - at.u, spot.v - at.v) < 0.5) frame.players.delete(other);
@@ -109,6 +115,7 @@ function place(id, at) {
 }
 
 function unplace(id) {
+  stopFollowing();
   const frame = here();
   if (!frame?.players.delete(id)) return;
   changedHere(frame);
@@ -122,12 +129,14 @@ function acceptGuesses() {
   const guesses = [...(frame?.players.values() ?? [])].filter(at => at.guess);
   if (!guesses.length) return;
   for (const at of guesses) at.guess = false;
+  s.doubts.clear();
   changedHere(frame);
   render();
 }
 
 /** Moves to another moment; the players are carried on to it once its people are found. */
 function goTo(seconds) {
+  if (keyOf(seconds) !== keyOf(s.stage.time)) s.doubts = new Set();
   s.people = [];
   s.stage.seek(Math.max(0, seconds));
   if (placedHere().has(s.selected)) s.selected = nextUnplaced(s.selected);
@@ -140,9 +149,10 @@ function goTo(seconds) {
  */
 function carry() {
   const frame = here(true);
-  if (!frame.carried) carryTo(frame);
+  const result = frame.carried ? null : carryTo(frame);
   if (!frame.players.size) s.frames.delete(keyOf(frame.time_s));
   if (placedHere().has(s.selected)) s.selected = nextUnplaced(s.selected);
+  return result;
 }
 
 function carryTo(frame) {
@@ -162,10 +172,79 @@ function carryTo(frame) {
   }
   const taken = [...frame.players.values()];
   const free = s.people.filter(person => !taken.some(spot => Math.hypot(spot.u - person.u, spot.v - person.v) < 0.5));
-  for (const {id, index} of P.follow(wanted, free)) {
+  const matches = P.follow(wanted, free);
+  for (const {id, index} of matches) {
     frame.players.set(id, {u: free[index].u, v: free[index].v, guess: true});
     s.changed = true;
   }
+  // lost: nobody near enough for 2 s running (a player hidden behind another for a second is carried on
+  // from where they were last seen). Asked about once: a second later they're past it.
+  const lost = wanted.filter(want => want.dt > 1.5 && want.dt <= 2.5 && !frame.players.has(want.id)).map(want => want.id);
+  return {lost, pairs: P.doubtful(wanted, free, matches)};
+}
+
+// ---- following on its own
+
+const STEP = 1;       // seconds between moments
+const ASK_AGAIN = 3;  // seconds before asking about the same player again
+
+/**
+ * Steps on through the point a second at a time, carrying the players on, until the point ends, nobody is
+ * left to follow, or it loses a player or isn't sure who's who: then it stops at that moment and says so.
+ */
+async function startFollowing() {
+  if (!s || s.following) return;
+  const run = s.following = {};
+  render();
+  let why = null;
+  while (s && s.following === run) {
+    if (!placedHere().size) { why = 'Place the players first, then Follow.'; break; }
+    const next = keyOf(s.stage.time) / 1000 + STEP;
+    if (next > Math.min(s.until_s, s.stage.video.duration - 0.1)) { why = `Followed to the end of the point (${clock(s.stage.time)}).`; break; }
+    const found = new Promise(resolve => { s.onFound = resolve; });
+    goTo(next);
+    const result = await found;
+    if (!s || s.following !== run) return;
+    if (result.error) { why = `Stopped: couldn't find the players (${result.error}).`; break; }
+    // not sure who's who: each pair asked about once in ASK_AGAIN seconds
+    const now = s.stage.time;
+    const pairs = (result.pairs ?? []).filter(pair => !(s.asked.get(pair.slice().sort().join()) > now - ASK_AGAIN));
+    result.doubtful = [...new Set(pairs.flat())];
+    const ask = [...new Set([...(result.lost ?? []), ...result.doubtful])];
+    if (ask.length) {
+      for (const pair of pairs) s.asked.set(pair.slice().sort().join(), now);
+      s.doubts = new Set(ask);
+      const names = ids => s.players.filter(player => ids?.includes(player.id))
+        .map(player => player.number ? `${player.number} ${player.name}` : player.name).join(', ');
+      why = `Stopped at ${clock(s.stage.time)}.` + (result.lost?.length ? ` Lost: ${names(result.lost)}.` : '') +
+        (result.doubtful?.length ? ` Not sure who's who: ${names(result.doubtful)}.` : '') +
+        ' Click each where they are (pick them in the list first), then Follow to carry on.';
+      s.selected = s.players.find(player => ask.includes(player.id))?.id ?? s.selected;
+      break;
+    }
+  }
+  if (s?.following === run) {
+    s.following = null;
+    if (why) setFindState(why);
+    render();
+  }
+}
+
+function stopFollowing() {
+  if (!s?.following) return;
+  s.following = null;
+  s.onFound?.({stopped: true});
+  s.onFound = null;
+  setFindState(`Stopped following at ${clock(s.stage.time)}.`);
+  render();
+}
+
+/** Tells a waiting Follow what this moment's find came to. */
+function reportFound(result) {
+  const done = s?.onFound;
+  if (!done) return;
+  s.onFound = null;
+  done(result ?? {});
 }
 
 // ---- finding the people on the field
@@ -176,8 +255,9 @@ async function find() {
   const token = ++s.token;
   if (s.cache.has(key)) {
     s.people = s.cache.get(key);
-    carry();
+    const result = carry();
     render();
+    reportFound(result);
     return;
   }
   s.people = [];
@@ -205,14 +285,18 @@ async function find() {
     people.forEach((person, index) => { person.team = teams[index].team; });
     s.cache.set(key, people);
     s.people = people;
-    carry();
+    const result = carry();
     const ours = people.filter(person => person.team === 'us').length;
     setFindState(s.colors.us && s.colors.them
       ? `Found ${ours} of your team's players and ${people.length - ours} others on the field.`
       : `Found ${people.length} people on the field. Set both team colours in the setup to tell the teams apart.`);
     render();
+    reportFound(result);
   } catch (error) {
-    if (s && token === s.token) setFindState(`Couldn't find the players: ${error.message}. You can still click each player where they stand.`);
+    if (s && token === s.token) {
+      setFindState(`Couldn't find the players: ${error.message}. You can still click each player where they stand.`);
+      reportFound({error: error.message});
+    }
   }
 }
 
@@ -257,6 +341,7 @@ function drawOverlay(ctx, stage) {
     const feet = stage.toScreen(spot.u, spot.v);
     const top = person ? stage.toScreen(person.u, person.box.y) : {x: feet.x, y: feet.y - 24};
     const selected = player.id === s.selected;
+    const doubt = s.doubts.has(player.id);
     ctx.fillStyle = selected ? '#3d8bfd' : '#ffffff';
     ctx.strokeStyle = 'rgba(0,0,0,0.85)';
     ctx.lineWidth = 2;
@@ -267,7 +352,7 @@ function drawOverlay(ctx, stage) {
     ctx.font = '600 12px system-ui, sans-serif';
     const text = label(player) + (spot.guess ? '?' : '');
     const w = ctx.measureText(text).width + 8;
-    ctx.fillStyle = selected ? '#3d8bfd' : spot.guess ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.75)';
+    ctx.fillStyle = selected ? '#3d8bfd' : doubt ? '#d9822b' : spot.guess ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.75)';
     ctx.fillRect(top.x - w / 2, top.y - 20, w, 17);
     if (spot.guess) {
       // a guess is outlined with dashes until the user accepts it
@@ -315,13 +400,16 @@ function render() {
     const item = document.createElement('li');
     item.dataset.player = player.id;
     item.classList.toggle('selected', player.id === s.selected);
+    item.classList.toggle('doubt', s.doubts.has(player.id));
     item.innerHTML = '<span class="num"></span><span class="what"></span><span class="state"></span>' +
       (spot ? '<button class="remove" title="Take this player off the picture, at this moment" aria-label="Remove">×</button>' : '');
     item.querySelector('.num').textContent = player.number ? String(player.number) : '';
     item.querySelector('.what').textContent = player.name;
     const state = item.querySelector('.state');
-    state.textContent = spot ? (spot.guess ? 'guess' : 'placed') : elsewhere.has(player.id) ? 'not found' : '';
-    state.title = spot?.guess ? 'Carried on from a nearby moment: click them to confirm, or pick them and click the right person'
+    const doubt = s.doubts.has(player.id);
+    state.textContent = doubt ? (spot ? 'check' : 'lost') : spot ? (spot.guess ? 'guess' : 'placed') : elsewhere.has(player.id) ? 'not found' : '';
+    state.title = doubt ? (spot ? 'Could have swapped with someone nearby: click them where they are, or Follow if right' : 'Lost here: click them where they are')
+      : spot?.guess ? 'Carried on from a nearby moment: click them to confirm, or pick them and click the right person'
       : !spot && elsewhere.has(player.id) ? 'Placed at another moment, but nobody here was near enough: click them where they are' : '';
     list.append(item);
   }
@@ -334,8 +422,14 @@ function render() {
   state.classList.toggle('good', all);
   state.textContent = (all ? `All ${count} placed at ${clock(s.stage.time)}.` : `${count} of ${s.players.length} placed at ${clock(s.stage.time)}.`) +
     (guesses ? ` ${guesses} ${guesses === 1 ? 'is a guess' : 'are guesses'} (dashed): click to fix, or Enter if right.` : '') +
-    (times.length > 1 ? ` Followed ${clock(times[0])}–${clock(times[times.length - 1])}.` : count ? ' Step on with → to follow them.' : '');
-  $('line-save').disabled = !s.changed;
+    (times.length > 1 ? ` Followed ${clock(times[0])}–${clock(times[times.length - 1])}.` : count ? ' Follow (F) carries them through the point.' : '');
+  $('line-save').disabled = !s.changed || Boolean(s.following);
+  const follow = $('line-follow');
+  follow.textContent = s.following ? 'Stop' : 'Follow';
+  follow.title = s.following ? 'Stop following (F)' : 'Follow the players through the point on their own, stopping to ask when unsure (F)';
+  follow.classList.toggle('active', Boolean(s.following));
+  follow.disabled = !s.following && !count;
+  for (const id of ['line-back', 'line-forward', 'line-seek', 'line-clear']) $(id).disabled = Boolean(s.following);
   s.stage.draw();
 }
 
@@ -369,6 +463,7 @@ export function wireLineDialog() {
     }
   });
   $('line-seek').addEventListener('change', event => s && goTo(Number(event.target.value)));
+  $('line-follow').addEventListener('click', () => s && (s.following ? stopFollowing() : startFollowing()));
   $('line-back').addEventListener('click', () => s && goTo(s.stage.time - 1));
   $('line-forward').addEventListener('click', () => s && goTo(s.stage.time + 1));
   $('line-lines').addEventListener('change', () => s?.stage.draw());
@@ -383,6 +478,7 @@ export function wireLineDialog() {
     render();
   });
   $('line-save').addEventListener('click', () => {
+    stopFollowing();
     const frames = [...s.frames.values()].filter(frame => frame.players.size).sort((a, b) => a.time_s - b.time_s)
       .map(frame => ({time_s: frame.time_s, players: s.players.filter(player => frame.players.has(player.id)).map(player => {
         const {u, v, guess} = frame.players.get(player.id);
@@ -402,6 +498,7 @@ export function wireLineDialog() {
     if (s?.changed && !window.confirm(ask)) event.preventDefault();
   });
   $('line-dialog').addEventListener('close', () => {
+    stopFollowing();
     s?.stage.close();
     s = null;
   });
@@ -413,6 +510,11 @@ export function wireLineDialog() {
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && s.selected && placedHere().has(s.selected)) {
       event.preventDefault();
       unplace(s.selected);
+    } else if (event.key === 'f' || event.key === 'F') {
+      event.preventDefault();
+      if (s.following) stopFollowing(); else startFollowing();
+    } else if (s.following) {
+      // stepping by hand waits until Follow stops
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
       goTo(s.stage.time + (event.key === 'ArrowLeft' ? -1 : 1));
