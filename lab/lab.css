@@ -34,3 +34,5 @@
 body.dropping::after { content: 'Drop the panorama, points export, stats or a recording'; position: fixed; inset: 12px;
   display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 12px; background: rgba(15,18,22,0.85);
   color: var(--text); font-size: 18px; pointer-events: none; z-index: 10; }
+.lab-warning { border: 1px solid #f0a050; color: #f0c090; background: #2a2116; border-radius: 6px; padding: 8px 12px; }
+.lab-warning a { color: #f0c090; }

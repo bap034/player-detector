@@ -10,6 +10,7 @@ import {createPanoramaStage, drawFieldLines, fieldMapBase, mapPoint, clock} from
 import {KIND, replay, withTeams} from './replay.js';
 
 const $ = id => document.getElementById(id);
+$('not-running').hidden = true;   // shown by the page itself until this code runs
 const STEP = 0.25;        // seconds between looks, as Follow does
 const THRESHOLD = 0.1;    // boxes kept from here up (the tracker decides what's sure)
 const COLORS = ['#e6194b', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#bfef45', '#fabed4'];
