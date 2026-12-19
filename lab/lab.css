@@ -1,0 +1,33 @@
+.lab { max-width: 1500px; margin: 0 auto; padding: 12px 16px 40px; }
+.lab header p { max-width: 900px; margin: 4px 0 10px; }
+.lab h2 { font-size: 14px; margin: 14px 0 6px; display: flex; gap: 8px; align-items: center; }
+.lab h2 .muted { font-weight: 400; font-size: 12px; }
+.lab-files, .lab-record { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.lab-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 14px; }
+.lab-view .field-stage { height: min(72vh, 820px); }
+#no-picture { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
+.lab-time { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+#strip { flex: 1; min-width: 0; height: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+#time { min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
+#look-state { min-height: 1.3em; margin: 4px 0; font-size: 13px; }
+#score { display: grid; grid-template-columns: auto auto auto; gap: 2px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+#score .head { color: var(--muted); }
+#score .better { color: #57c78a; }
+#score .worse { color: #f0a050; }
+#events { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font-size: 12px; }
+#events li { padding: 2px 4px; border-radius: 3px; cursor: pointer; display: flex; gap: 8px; }
+#events li:hover { background: #1b2029; }
+#events li.here { background: #172235; }
+#events .t { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 42px; }
+#events .jump, #events .outside { color: #f07070; }
+#events .lost, #events .pair { color: #f0a050; }
+#events .mark { color: #57c78a; }
+#settings { display: grid; grid-template-columns: 1fr 80px; gap: 3px 8px; font-size: 12px; align-items: center; }
+#settings input { width: 70px; }
+#settings .changed { color: #f0a050; }
+.pick-list li .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.lab-side .pick-list li { grid-template-columns: 14px 1fr auto; cursor: pointer; }
+@media (max-width: 1100px) {
+  .lab-layout { grid-template-columns: minmax(0, 1fr); }
+  .lab-view .field-stage { height: 56vh; }
+}

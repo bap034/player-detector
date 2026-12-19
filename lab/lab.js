@@ -1,0 +1,523 @@
+// The tracking lab: records what the player finder sees through a point (four looks a second), then runs
+// the tracker over it again whenever a setting or a mark changes, and shows the picture, the field from
+// above, every stop and jump, and the score. Not part of the site: nothing here is linked from it.
+import * as F from '../src/field_calibration.js';
+import * as P from '../src/line_placement.js';
+import * as M from '../src/points_model.js';
+import * as S from '../src/stats_import.js';
+import {detectPeople} from '../src/person_detector.js';
+import {createPanoramaStage, drawFieldLines, fieldMapBase, mapPoint, clock} from '../src/panorama_stage.js';
+import {KIND, replay, withTeams} from './replay.js';
+
+const $ = id => document.getElementById(id);
+const STEP = 0.25;        // seconds between looks, as Follow does
+const THRESHOLD = 0.1;    // boxes kept from here up (the tracker decides what's sure)
+const COLORS = ['#e6194b', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#bfef45', '#fabed4'];
+const r2 = value => Math.round(value * 100) / 100;
+
+const lab = {
+  doc: null, panorama: null, stage: null, games: [], names: new Map(),
+  rec: null, teamed: null, result: null, base: null, options: {},
+  index: 0, selected: null, recording: null, playing: null,
+};
+
+// ---- files
+
+$('points-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    lab.doc = M.fromExport(JSON.parse(await file.text()));
+    if (!lab.doc.field) throw Error('it has no field corners: mark the field in the site first, then Export JSON');
+    fillPoints();
+    say('files-state', `Points: ${file.name}, ${lab.doc.points.length} points`);
+  } catch (error) {
+    say('files-state', `Couldn't read ${file.name}: ${error.message}`);
+  }
+  updateButtons();
+});
+
+$('panorama-file').addEventListener('change', event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  lab.panorama = file;
+  openStage();
+  updateButtons();
+});
+
+$('stats-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    const stats = S.readStats(JSON.parse(await file.text()));
+    lab.games = stats.games.filter(game => game.camera?.veo);
+    lab.names = new Map(stats.games.flatMap(game => game.points.flatMap(point => (point.line ?? [])
+      .map(player => [String(player.id), player.number ? `${player.number} ${player.name}` : player.name]))));
+    $('game').innerHTML = lab.games.map((game, i) => `<option value="${i}">${escape([game.date, game.tournament, `${game.us ?? ''} vs ${game.opponent ?? ''}`].filter(Boolean).join(' · '))}</option>`).join('');
+    $('game-pick').hidden = !lab.games.length;
+    say('files-state', `Stats: ${file.name} (names shown here only; nothing is saved)`);
+    render();
+  } catch (error) {
+    say('files-state', `Couldn't read ${file.name}: ${error.message}`);
+  }
+});
+
+$('recording-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    const rec = JSON.parse(await file.text());
+    if (rec.kind !== KIND) throw Error('not a tracking recording');
+    lab.rec = rec;
+    prepare();
+    say('files-state', `Recording: ${file.name}, ${rec.looks.length} looks`);
+  } catch (error) {
+    say('files-state', `Couldn't read ${file.name}: ${error.message}`);
+  }
+  updateButtons();
+});
+
+function fillPoints() {
+  const points = lab.doc.points.slice().sort((a, b) => a.start_s - b.start_s);
+  $('point').innerHTML = points.map((point, i) => {
+    const line = point.line?.frames?.length ? ' · line placed' : '';
+    return `<option value="${point.id}">Point ${i + 1}: ${clock(point.start_s)}–${clock(pointEnd(point))}${line}</option>`;
+  }).join('');
+}
+
+function pointEnd(point) {
+  if (point.end_s != null) return point.end_s;
+  const next = lab.doc.points.filter(other => other.start_s > point.start_s).sort((a, b) => a.start_s - b.start_s)[0];
+  return next ? next.start_s : Infinity;
+}
+
+function fitNow() {
+  const game = lab.games[Number($('game').value)];
+  const lens = (game && F.lensFromStats(game.camera.lens)) ?? F.DEFAULT_LENS;
+  return F.solveCamera(lab.doc.field.corners, {lens, field: lab.doc.field.size});
+}
+
+function updateButtons() {
+  $('record').disabled = !(lab.doc && lab.panorama) && !lab.recording;
+  $('save-recording').disabled = !lab.rec;
+}
+
+// ---- recording a point
+
+$('record').addEventListener('click', () => (lab.recording ? (lab.recording.stop = true) : record()));
+
+async function record() {
+  const point = lab.doc.points.find(p => p.id === $('point').value);
+  if (!point) return;
+  const fit = fitNow(), size = lab.doc.field.size;
+  const colors = {us: lab.doc.teams?.us?.color ?? null, them: lab.doc.teams?.them?.color ?? null};
+  const run = lab.recording = {stop: false};
+  $('record').textContent = 'Stop recording';
+  const video = document.createElement('video');
+  video.muted = true;
+  video.src = URL.createObjectURL(lab.panorama);
+  await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = () => reject(Error('the panorama won\'t play here')); });
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  const k = canvas.width / F.PANORAMA;
+  const areas = P.searchAreas(fit, size).map(a => ({x: a.x * k, y: a.y * k, w: a.w * k, h: a.h * k, lens: a.lens}));
+  const end = Math.min(pointEnd(point), video.duration - 0.1);
+  const looks = [];
+  const started = performance.now();
+  try {
+    for (let t = point.start_s; t <= end + 1e-6 && !run.stop; t = Math.round((t + STEP) * 1000) / 1000) {
+      video.currentTime = t;
+      await new Promise(resolve => { video.onseeked = resolve; });
+      ctx.drawImage(video, 0, 0);
+      const found = await detectPeople(canvas, areas, {threshold: THRESHOLD});
+      const boxes = found.map(b => ({...b, x: b.x / k, y: b.y / k, w: b.w / k, h: b.h / k}));
+      const people = P.onField(boxes, fit, size).map(p => {
+        const r = P.torsoRect(p.box);
+        const lab = P.medianLab(ctx.getImageData(r.x * k, r.y * k, Math.max(1, r.w * k), Math.max(1, r.h * k)).data);
+        return {x: r2(p.x), y: r2(p.y), u: r2(p.u), v: r2(p.v), lens: p.lens, expected: r2(p.expected ?? 0), lab: lab.map(r2),
+          box: {x: r2(p.box.x), y: r2(p.box.y), w: r2(p.box.w), h: r2(p.box.h), score: r2(p.box.score)}};
+      });
+      looks.push({t, people});
+      const rate = (performance.now() - started) / 1000 / looks.length;
+      say('record-state', `Recording… ${clock(t)} of ${clock(end)}, ${looks.length} looks (${rate.toFixed(2)} s a look)`);
+    }
+  } catch (error) {
+    say('record-state', `Recording stopped: ${error.message}`);
+  }
+  URL.revokeObjectURL(video.src);
+  lab.recording = null;
+  $('record').textContent = 'Record the point';
+  if (!looks.length) return updateButtons();
+  lab.rec = {
+    kind: KIND, version: 1, title: $('point').selectedOptions[0]?.textContent ?? '', fit, size, colors,
+    point: {start_s: point.start_s, end_s: Number.isFinite(pointEnd(point)) ? pointEnd(point) : null},
+    ...startFrom(point, looks, fit, colors), looks,
+  };
+  say('record-state', `Recorded ${looks.length} looks (${clock(looks[0].t)}–${clock(looks.at(-1).t)}). Save the recording to skip this next time.`);
+  prepare();
+  updateButtons();
+}
+
+/**
+ * Where the players start, and marks: from the point's line if it was placed in the site (the first moment
+ * with players placed by hand, and every later one as a mark), else our team's players at the first look.
+ */
+function startFrom(point, looks, fit, colors) {
+  const confirmed = (point.line?.frames ?? []).map(frame => ({time_s: frame.time_s,
+    players: frame.players.filter(p => !p.guess).map(p => ({player_id: p.player_id, u: p.u, v: p.v}))})).filter(frame => frame.players.length);
+  if (confirmed.length) {
+    const players = [...new Set((point.line?.frames ?? []).flatMap(frame => frame.players.map(p => p.player_id)))];
+    return {players, frames: confirmed};
+  }
+  const first = withTeams({colors, looks: [looks[0]]}).looks[0];
+  const ours = first.people.filter(p => p.team === 'us' && p.box.score >= P.TRACKING.sure);
+  const frame = {time_s: looks[0].t, players: ours.map((p, i) => ({player_id: `P${i + 1}`, u: p.u, v: p.v}))};
+  return {players: frame.players.map(p => p.player_id), frames: [frame]};
+}
+
+$('save-recording').addEventListener('click', () => {
+  if (!lab.rec) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(lab.rec)], {type: 'application/json'}));
+  link.download = `${(lab.rec.title || 'point').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase()}-tracking.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+// ---- running the tracker
+
+function prepare() {
+  lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
+  lab.teamed = withTeams(lab.rec);
+  lab.index = 0;
+  lab.selected = lab.rec.players[0] ?? null;
+  openStage();
+  rerun();
+}
+
+function rerun() {
+  if (!lab.teamed) return;
+  const correct = $('correct').checked;
+  try {
+    lab.result = replay(lab.teamed, lab.options, {correct});
+    lab.base = Object.keys(lab.options).length ? replay(lab.teamed, {}, {correct}) : null;
+  } catch (error) {
+    lab.result = null;
+    say('look-state', error.message);
+  }
+  render();
+}
+
+$('correct').addEventListener('change', rerun);
+
+// ---- the picture
+
+function openStage() {
+  if (!lab.panorama) return;
+  lab.stage?.close();
+  $('no-picture').hidden = true;
+  lab.stage = createPanoramaStage({
+    stage: $('stage'), canvas: $('canvas'), file: lab.panorama,
+    at_s: () => look()?.t ?? lab.doc?.points[0]?.start_s ?? 0,
+    overlay: drawOverlay,
+    onClick: ({u, v}) => mark(u, v),
+  });
+  requestAnimationFrame(() => lab.stage.fitView());
+}
+
+new ResizeObserver(() => lab.stage?.fitView()).observe($('stage'));
+
+const look = () => lab.teamed?.looks[lab.index] ?? null;
+const resultAt = t => lab.result?.looks.find(entry => Math.abs(entry.t - t) < 1e-6) ?? null;
+const colorOf = id => COLORS[Math.max(0, lab.rec.players.indexOf(id)) % COLORS.length];
+const nameOf = id => lab.names.get(String(id)) ?? String(id);
+const shortOf = id => (lab.names.get(String(id)) ?? String(id)).split(' ')[0];
+
+function drawOverlay(ctx, stage) {
+  const here = look();
+  if (!here || !lab.rec) return;
+  drawFieldLines(ctx, stage, lab.rec.fit, lab.rec.size, 'rgba(61,139,253,0.35)');
+  for (const person of here.people) {
+    const b = person.box;
+    const at = stage.toScreen(b.x, b.y);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = person.team === 'us' ? 'rgba(255,255,255,0.8)' : person.team === 'them' ? 'rgba(90,120,220,0.8)' : 'rgba(255,170,60,0.8)';
+    ctx.setLineDash(b.score < P.TRACKING.sure ? [2, 3] : []);
+    ctx.strokeRect(at.x, at.y, b.w * stage.view.scale, b.h * stage.view.scale);
+    ctx.setLineDash([]);
+  }
+  const entry = resultAt(here.t);
+  for (const [id, at] of entry?.placed ?? []) {
+    const person = here.people[at.index];
+    const how = at.faint ? ' (faint)' : at.shared ? ' (shared)' : at.behind ? ' (behind)' : '';
+    tag(ctx, stage.toScreen(person.u, person.box.y), shortOf(id) + how, colorOf(id), false);
+  }
+  for (const [id, spot] of entry?.coasting ?? []) {
+    const p = F.fieldToPixel(lab.rec.fit, spot);
+    if (p) tag(ctx, stage.toScreen(p.u, p.v - 40), shortOf(id) + '?', colorOf(id), true);
+  }
+  const marked = lab.rec.frames.find(frame => Math.abs(frame.time_s - here.t) < 1e-6);
+  for (const player of marked?.players ?? []) {
+    const p = stage.toScreen(player.u, player.v);
+    ctx.strokeStyle = '#57c78a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+function tag(ctx, at, text, color, hollow) {
+  ctx.font = '600 12px system-ui, sans-serif';
+  const w = ctx.measureText(text).width + 8;
+  ctx.fillStyle = hollow ? 'rgba(0,0,0,0.5)' : color;
+  ctx.fillRect(at.x - w / 2, at.y - 20, w, 16);
+  if (hollow) {
+    ctx.strokeStyle = color;
+    ctx.setLineDash([3, 2]);
+    ctx.strokeRect(at.x - w / 2, at.y - 20, w, 16);
+    ctx.setLineDash([]);
+  }
+  ctx.fillStyle = hollow ? color : '#0b0d10';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, at.x, at.y - 8);
+  ctx.textAlign = 'start';
+}
+
+// ---- marking where players really are
+
+function mark(u, v) {
+  const here = look();
+  if (!here || !lab.selected) return;
+  const person = P.personAt(here.people, u, v);
+  const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v)};
+  let frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  if (!frame) {
+    frame = {time_s: here.t, players: []};
+    lab.rec.frames.push(frame);
+    lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
+  }
+  frame.players = frame.players.filter(p => p.player_id !== lab.selected).concat({player_id: lab.selected, ...spot});
+  lab.teamed.frames = lab.rec.frames;
+  const ids = lab.rec.players;
+  lab.selected = ids[(ids.indexOf(lab.selected) + 1) % ids.length];
+  rerun();
+}
+
+$('map').addEventListener('click', event => {
+  const dot = event.target.closest('[data-person]');
+  const person = dot && look()?.people[Number(dot.dataset.person)];
+  if (person) mark(person.u, person.v);
+});
+
+function unmark(id) {
+  const here = look();
+  const frame = here && lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  if (!frame) return;
+  frame.players = frame.players.filter(p => p.player_id !== id);
+  if (!frame.players.length && frame !== lab.rec.frames[0]) lab.rec.frames.splice(lab.rec.frames.indexOf(frame), 1);
+  lab.teamed.frames = lab.rec.frames;
+  rerun();
+}
+
+// ---- moving through the looks
+
+function goTo(index) {
+  if (!lab.teamed) return;
+  lab.index = Math.max(0, Math.min(lab.teamed.looks.length - 1, index));
+  lab.stage?.seek(look().t);
+  render();
+}
+
+$('back').addEventListener('click', () => goTo(lab.index - 1));
+$('forward').addEventListener('click', () => goTo(lab.index + 1));
+$('play').addEventListener('click', togglePlay);
+
+function togglePlay() {
+  if (lab.playing) {
+    clearInterval(lab.playing);
+    lab.playing = null;
+  } else if (lab.teamed) {
+    lab.playing = setInterval(() => {
+      if (lab.index >= lab.teamed.looks.length - 1) return togglePlay();
+      goTo(lab.index + 1);
+    }, STEP * 1000);
+  }
+  $('play').textContent = lab.playing ? '❚❚' : '▶';
+}
+
+$('strip').addEventListener('click', event => {
+  if (!lab.teamed) return;
+  const rect = event.target.getBoundingClientRect();
+  goTo(Math.round((event.clientX - rect.left) / rect.width * (lab.teamed.looks.length - 1)));
+});
+
+document.addEventListener('keydown', event => {
+  if (event.target.closest('input, select')) return;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    goTo(lab.index + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? Math.round(1 / STEP) : 1));
+  } else if (event.key === ' ') {
+    event.preventDefault();
+    togglePlay();
+  } else if (/^[1-9]$/.test(event.key) && lab.rec?.players[Number(event.key) - 1]) {
+    lab.selected = lab.rec.players[Number(event.key) - 1];
+    render();
+  }
+});
+
+// ---- settings
+
+function fillSettings() {
+  $('settings').innerHTML = Object.entries(P.TRACKING).map(([name, value]) => {
+    const now = lab.options[name] ?? value;
+    return `<label for="set-${name}" class="${name in lab.options ? 'changed' : ''}">${name}</label>` +
+      `<input id="set-${name}" data-name="${name}" type="number" step="any" value="${now}">`;
+  }).join('');
+}
+fillSettings();
+
+$('settings').addEventListener('change', event => {
+  const name = event.target.dataset.name;
+  if (!name) return;
+  const value = Number(event.target.value);
+  if (!Number.isFinite(value) || value === P.TRACKING[name]) delete lab.options[name];
+  else lab.options[name] = value;
+  fillSettings();
+  rerun();
+});
+
+$('reset').addEventListener('click', () => {
+  lab.options = {};
+  fillSettings();
+  rerun();
+});
+
+$('copy').addEventListener('click', async () => {
+  await navigator.clipboard.writeText(JSON.stringify(lab.options, null, 1));
+  say('look-state', `Copied ${Object.keys(lab.options).length} changed settings.`);
+});
+
+// ---- drawing the side
+
+function render() {
+  updateButtons();
+  if (!lab.teamed) return;
+  const here = look();
+  const entry = resultAt(here.t);
+  $('time').textContent = `${clock(here.t)}.${String(Math.round((here.t % 1) * 100)).padStart(2, '0')}`;
+  const ours = here.people.filter(p => p.team === 'us').length;
+  say('look-state', `Look ${lab.index + 1} of ${lab.teamed.looks.length}: ${here.people.length} people found, ${ours} in your colour.` +
+    (entry ? ` ${entry.placed.size} players on someone, ${entry.coasting.size} carried on unseen.` : ' (the start)'));
+  renderScore();
+  renderPlayers(entry);
+  renderEvents();
+  renderStrip();
+  renderMap(here);
+  lab.stage?.draw();
+}
+
+function renderScore() {
+  const rows = [['seen', 'share of looks on someone'], ['stops', 'stops to ask'], ['lost', 'lost'], ['pairs', 'who\'s who'],
+    ['jumps', 'jumps (faster than anyone runs)'], ['outside', 'looks outside the field']];
+  const value = (summary, key) => summary?.[key];
+  const better = (key, a, b) => key === 'seen' ? a > b : a < b;
+  let html = `<span class="head"></span><span class="head">now</span><span class="head">${lab.base ? 'defaults' : ''}</span>`;
+  for (const [key, text] of rows) {
+    const a = value(lab.result?.summary, key), b = value(lab.base?.summary, key);
+    const cls = lab.base && a !== b ? (better(key, a, b) ? 'better' : 'worse') : '';
+    html += `<span>${text}</span><span class="${cls}">${a ?? '–'}</span><span class="muted">${lab.base ? b : ''}</span>`;
+  }
+  const m = lab.result?.summary.marks, mb = lab.base?.summary.marks;
+  if (m && m.right + m.wrong + m.missing) {
+    const show = x => `${x.right} right, ${x.wrong} wrong, ${x.missing} unplaced`;
+    html += `<span>marks</span><span>${show(m)}</span><span class="muted">${mb ? show(mb) : ''}</span>`;
+  }
+  $('score').innerHTML = html;
+}
+
+function renderPlayers(entry) {
+  const here = look();
+  const marked = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  $('players').innerHTML = lab.rec.players.map(id => {
+    const state = marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.placed.has(id) ? 'tracked' : entry?.coasting.has(id) ? 'unseen' : '';
+    return `<li data-player="${escape(String(id))}" class="${id === lab.selected ? 'selected' : ''}"><span class="dot" style="background:${colorOf(id)}"></span>` +
+      `<span class="what">${escape(nameOf(id))}</span><span class="state">${state}${state === 'marked' ? ' <button class="remove" data-unmark="1">×</button>' : ''}</span></li>`;
+  }).join('');
+}
+
+$('players').addEventListener('click', event => {
+  const item = event.target.closest('[data-player]');
+  if (!item) return;
+  const id = lab.rec.players.find(p => String(p) === item.dataset.player);
+  if (event.target.closest('[data-unmark]')) return unmark(id);
+  lab.selected = id;
+  render();
+});
+
+function renderEvents() {
+  const here = look();
+  $('events').innerHTML = (lab.result?.events ?? []).map((event, i) =>
+    `<li data-i="${i}" class="${Math.abs(event.t - here.t) < 1e-6 ? 'here' : ''}"><span class="t">${clock(event.t)}.${String(Math.round((event.t % 1) * 100)).padStart(2, '0')}</span>` +
+    `<span class="${event.kind}">${escape(event.text.replace(/\b[\w-]+\b/g, word => lab.rec.players.some(p => String(p) === word) ? shortOf(word) : word))}</span></li>`).join('');
+}
+
+$('events').addEventListener('click', event => {
+  const item = event.target.closest('[data-i]');
+  if (!item) return;
+  const t = lab.result.events[Number(item.dataset.i)].t;
+  goTo(lab.teamed.looks.findIndex(l => Math.abs(l.t - t) < 1e-6));
+});
+
+function renderStrip() {
+  const canvas = $('strip');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const looks = lab.teamed.looks;
+  const x = t => (t - looks[0].t) / Math.max(1e-6, looks.at(-1).t - looks[0].t) * (w - 2) + 1;
+  const colors = {jump: '#f07070', outside: '#f07070', lost: '#f0a050', pair: '#f0a050', mark: '#57c78a'};
+  for (const event of lab.result?.events ?? []) {
+    ctx.fillStyle = colors[event.kind];
+    ctx.fillRect(x(event.t) - 1, event.kind === 'jump' || event.kind === 'outside' ? 2 : 14, 2, 12);
+  }
+  for (const frame of lab.rec.frames) {
+    ctx.fillStyle = '#57c78a';
+    ctx.fillRect(x(frame.time_s) - 1, h - 4, 3, 4);
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x(look().t) - 1, 0, 2, h);
+}
+
+function renderMap(here) {
+  const size = lab.rec.size;
+  let svg = fieldMapBase(size);
+  here.people.forEach((person, index) => {
+    const m = mapPoint(size, person);
+    const fill = person.team === 'us' ? '#ffffff' : person.team === 'them' ? '#5a78dc' : '#ffaa3c';
+    svg += `<circle data-person="${index}" cx="${m.x}" cy="${m.y}" r="${person.box.score < P.TRACKING.sure ? 0.8 : 1.3}" fill="${fill}" opacity="0.7" style="cursor:pointer"/>`;
+  });
+  for (const [id, points] of lab.result?.tracks ?? []) {
+    const trail = points.filter(p => p.t <= here.t + 1e-6 && p.t >= here.t - 4).map(p => mapPoint(size, p));
+    if (trail.length > 1) svg += `<polyline fill="none" stroke="${colorOf(id)}" stroke-width="0.6" points="${trail.map(p => `${p.x},${p.y}`).join(' ')}"/>`;
+  }
+  const entry = resultAt(here.t);
+  for (const [id, at] of entry?.placed ?? []) {
+    const m = mapPoint(size, here.people[at.index]);
+    svg += `<g class="player" style="pointer-events:none"><circle cx="${m.x}" cy="${m.y}" r="2.4" style="fill:${colorOf(id)}"/><text x="${m.x}" y="${m.y - 3}" style="fill:${colorOf(id)}">${escape(shortOf(id))}</text></g>`;
+  }
+  for (const [id, spot] of entry?.coasting ?? []) {
+    const m = mapPoint(size, spot);
+    svg += `<circle cx="${m.x}" cy="${m.y}" r="2.4" fill="none" stroke="${colorOf(id)}" stroke-dasharray="1 0.7" stroke-width="0.6"/>`;
+  }
+  $('map').innerHTML = svg;
+}
+
+function say(id, text) {
+  $(id).textContent = text;
+}
+
+const escape = text => String(text).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);

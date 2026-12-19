@@ -190,6 +190,26 @@ test('the tracker can run backwards in time, and players placed by hand restart 
   assert.equal(tracker.tracks.size, 0);
 });
 
+test('the tracker never sends a player further than anyone could run, even to someone near the camera', () => {
+  // a player on the far side; the only box near them in the picture is someone on the near sideline,
+  // who is tall there, and a few yards away a teammate who is reachable
+  const people = P.onField([boxAt(60, -1.5), boxAt(61, 36)], CAMERA, SIZE).map(p => ({...p, team: 'us'}));
+  assert.equal(people.length, 2);
+  let tracker = P.createTracker([{id: 'A', x: 60, y: 37, t: 0}], {fit: CAMERA});
+  let r = P.trackStep(tracker, 0.25, people);
+  assert.equal(people[r.placed.get('A').index].y, people[1].y);
+  // with the teammate gone, nobody: A is carried on rather than sent to the sideline
+  tracker = P.createTracker([{id: 'A', x: 60, y: 37, t: 0}], {fit: CAMERA});
+  for (let t = 0.25; t <= 3; t += 0.25) {
+    r = P.trackStep(tracker, t, [people[0]]);
+    assert.equal(r.placed.has('A'), false, `at ${t}`);
+  }
+  // and in yards: 12 yd away a quarter of a second after being seen is too far
+  tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}], {maxReach: 20, slack: 20});
+  r = P.trackStep(tracker, 0.25, [{x: 22, y: 10, team: 'us', box: {score: 0.9}}]);
+  assert.equal(r.placed.has('A'), false);
+});
+
 test('a placed player moves smoothly between the moments they were placed at', () => {
   const frames = [
     {time_s: 10, players: [{player_id: 'a', u: 100, v: 1500}, {player_id: 'b', u: 50, v: 50}]},

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player Detector: tracking lab</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../src/style.css">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<main class="lab">
+  <header>
+    <h1>Tracking lab <span>for trying Follow on a point, without the site</span></h1>
+    <p class="muted">Everything stays on this computer. Record what the player finder sees in a point once, then the
+      tracker runs over it again in a moment: change a setting, mark where players really were, and see the score.
+      Keys: ← → one look (¼ s), ⇧← ⇧→ one second, space plays, 1–9 picks a player, then click them in the picture.</p>
+  </header>
+
+  <section class="lab-files">
+    <label class="button">Panorama… <input type="file" id="panorama-file" accept="video/*" hidden></label>
+    <label class="button">Points export… <input type="file" id="points-file" accept=".json,application/json" hidden></label>
+    <label class="button">Stats (optional)… <input type="file" id="stats-file" accept=".json,application/json" hidden></label>
+    <label class="button">Open recording… <input type="file" id="recording-file" accept=".json,application/json" hidden></label>
+    <span id="files-state" class="muted"></span>
+  </section>
+
+  <section class="lab-record">
+    <label>Point <select id="point"></select></label>
+    <label id="game-pick" hidden>Camera from <select id="game"></select></label>
+    <button id="record" class="primary" disabled>Record the point</button>
+    <button id="save-recording" disabled>Save recording</button>
+    <span id="record-state" class="muted"></span>
+  </section>
+
+  <div class="lab-layout">
+    <div class="lab-view">
+      <div class="field-stage" id="stage" tabindex="0"><canvas id="canvas"></canvas>
+        <p id="no-picture" class="muted">Open the panorama to see the picture (the tracking works without it).</p>
+      </div>
+      <div class="lab-time">
+        <button id="back" title="One look back (←)">◀</button>
+        <button id="play" title="Play (space)">▶</button>
+        <button id="forward" title="One look on (→)">▶︎|</button>
+        <canvas id="strip" height="28" aria-label="The looks: stops, jumps and marks"></canvas>
+        <span id="time" class="muted">–</span>
+      </div>
+      <p id="look-state" class="muted"></p>
+    </div>
+    <aside class="lab-side">
+      <svg id="map" class="field-map" viewBox="-6 -8 122 58" aria-label="The field from above, with each player's path"></svg>
+      <h2>Score</h2>
+      <div id="score"></div>
+      <label class="muted"><input type="checkbox" id="correct" checked> Marks put players right (as fixes after a stop do); off: they only score</label>
+      <h2>Players <span class="muted">pick one, then click them in the picture or on the map to mark where they really are</span></h2>
+      <ol id="players" class="pick-list"></ol>
+      <h2>Events</h2>
+      <ol id="events"></ol>
+      <h2>Settings <button id="reset">Reset</button> <button id="copy">Copy changed</button></h2>
+      <div id="settings"></div>
+    </aside>
+  </div>
+</main>
+<script type="module" src="lab.js"></script>
+</body>
+</html>

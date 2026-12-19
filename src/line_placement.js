@@ -272,22 +272,37 @@ export function createTracker(players, options = {}) {
 /**
  * How far a person is from where a player is expected, in yards at a standing player's scale in the picture:
  * the camera sees across the field, so a few pixels' error in where the feet are is a yard or more in depth
- * on the far side, and comparing in the picture weighs that fairly. Yards on the field without a camera fit.
+ * on the far side, and comparing in the picture weighs that fairly. The scale is a player's height where
+ * the player is expected, not where the person is: someone near the camera is tall in the picture, and
+ * measured by their height they'd look near a player far across the field. Yards on the field without a fit.
  */
 function apart(state, want, person) {
   const fit = state.options.fit;
-  if (fit && person.expected && person.u != null) {
-    const seen = F.fieldToPixels(fit, {x: want.x, y: want.y}).find(at => at.lens === person.lens);
-    if (seen) return Math.hypot(seen.u - person.u, seen.v - person.v) / person.expected * PERSON_YARDS;
+  if (fit && person.u != null) {
+    const feet = F.fieldToPixels(fit, {x: want.x, y: want.y}).find(at => at.lens === person.lens);
+    const head = feet && F.fieldToPixels(fit, {x: want.x, y: want.y, z: PERSON_YARDS}).find(at => at.lens === person.lens);
+    const tall = head && Math.hypot(head.u - feet.u, head.v - feet.v);
+    if (tall > 1) return Math.hypot(feet.u - person.u, feet.v - person.v) / tall * PERSON_YARDS;
   }
   return Math.hypot(person.x - want.x, person.y - want.y);
+}
+
+/**
+ * Could the player have got there? On the field, in yards: no further from where they were last seen than
+ * maxSpeed for the time since, plus `noise` for where the feet are read to be (worst across the field).
+ */
+function reachable(state, track, person, t) {
+  const o = state.options;
+  const since = Math.max(Math.abs(t - track.seen), 0.25);
+  return Math.hypot(person.x - track.seenX, person.y - track.seenY) <= o.maxSpeed * since + o.noise;
 }
 
 export const TRACKING = {
   slack: 1.5,       // yards: a sure box this far from where a player is expected is still them
   grow: 4,          // yards a second the reach grows while a player isn't seen
   maxReach: 8,      // yards: the most it grows to
-  maxSpeed: 10,     // yards a second
+  maxSpeed: 10,     // yards a second: nobody is matched further from where they were last seen than this allows
+  noise: 3,         // yards: on top of that, for where the feet are read to be
   smooth: 0.7,      // how far a match moves a player from where expected to where seen (1: all the way)
   steer: 0.35,      // how much of what's left changes their speed
   fade: 0.85,       // a player not seen keeps this much of their speed each look
@@ -304,7 +319,7 @@ export const TRACKING = {
 };
 
 function addTrack(state, {id, x, y, t, vx = 0, vy = 0}) {
-  state.tracks.set(id, {id, x, y, vx, vy, t, seen: t, lostSaid: false});
+  state.tracks.set(id, {id, x, y, vx, vy, t, seen: t, seenX: x, seenY: y, lostSaid: false});
 }
 
 /** Puts a player where the user placed them (restarting their speed from `from`, {x, y, t}, if given). */
@@ -344,6 +359,7 @@ export function trackStep(state, t, people, {only = null} = {}) {
       ...columns.map(index => {
         const person = people[index];
         const reach = Math.min(o.maxReach, slack + o.grow * want.unseen);
+        if (!reachable(state, want.track, person, t)) return FAR;
         const d = apart(state, want, person);
         return d <= reach ? d + teamCost(person) : FAR;
       }),
@@ -371,6 +387,7 @@ export function trackStep(state, t, people, {only = null} = {}) {
       const person = people[at.index];
       const gap = Math.hypot(other.x - want.x, other.y - want.y);
       const d = apart(state, want, person);
+      if (!reachable(state, want.track, person, t)) continue;
       if (gap <= o.together && d <= o.together && (!best || d < best.d)) best = {d, index: at.index};
     }
     if (best) placed.set(want.track.id, {index: best.index, faint: false, shared: true});
@@ -394,6 +411,8 @@ export function trackStep(state, t, people, {only = null} = {}) {
         if (speed > o.maxSpeed) { track.vx *= o.maxSpeed / speed; track.vy *= o.maxSpeed / speed; }
       }
       track.seen = t;
+      track.seenX = person.x;
+      track.seenY = person.y;
       track.lostSaid = false;
     } else {
       track.x = want.x;

@@ -1,0 +1,104 @@
+// The tracking lab's core: runs the tracker (src/line_placement.js) over a recording of what the player
+// finder saw at each look in a point, and scores it. Pure, no DOM: the lab page (lab/lab.js) and the
+// command line (scripts/replay.mjs) both use it.
+//
+// A recording: {kind: 'player-detector tracking recording', version: 1, fit, size, colors,
+//   players: [ids], frames: [{time_s, players: [{player_id, u, v}]}], looks: [{t, people: [...]}]}
+// frames: the start (the first frame) and marks: where players really were at some looks, set by hand.
+// looks: the people found at each look, {x, y, u, v, lens, expected, box: {x, y, w, h, score}, lab, team}.
+import * as P from '../src/line_placement.js';
+import * as F from '../src/field_calibration.js';
+
+export const KIND = 'player-detector tracking recording';
+
+/** Splits each look's people into teams by jersey colour again (so colour handling can be tried too). */
+export function withTeams(rec) {
+  if (!rec.colors?.us || !rec.colors?.them) return rec;
+  const looks = rec.looks.map(look => {
+    const sure = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab && (p.box?.score ?? 1) >= P.TRACKING.sure);
+    const all = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab);
+    const teams = new Array(look.people.length).fill(null);
+    // sure boxes are split among themselves (as the app does); the rest along with everyone
+    const split = list => P.splitTeams(list.map(([p]) => p.lab), rec.colors.us, rec.colors.them);
+    split(all).forEach((team, k) => { teams[all[k][1]] = team.team; });
+    split(sure).forEach((team, k) => { teams[sure[k][1]] = team.team; });
+    return {...look, people: look.people.map((p, i) => ({...p, team: teams[i] ?? p.team ?? null}))};
+  });
+  return {...rec, looks};
+}
+
+/**
+ * The tracker over a recording. options: TRACKING settings to try. correct: marks put players where they
+ * were marked, after scoring (as fixes in the app do); false: marks only score.
+ * {summary, looks: [{t, placed: Map id → {index, faint, shared, behind}, coasting: Map id → {x, y}}],
+ *  tracks: Map id → [{t, x, y, how}], events: [{t, kind, text, ids}]}
+ */
+export function replay(rec, options = {}, {correct = true} = {}) {
+  const fit = rec.fit, size = rec.size;
+  const ground = at => F.pixelToField(fit, at.u, at.v);
+  const first = rec.frames[0];
+  if (!first?.players.length) throw Error('No moment with players placed to start from');
+  const marks = new Map(rec.frames.slice(1).map(frame => [Math.round(frame.time_s * 1000), frame]));
+  const tracker = P.createTracker([], {fit, ...options});
+  for (const player of first.players) {
+    const at = ground(player);
+    if (at) P.placeTrack(tracker, {id: player.player_id, x: at.x, y: at.y, t: first.time_s});
+  }
+  const o = tracker.options;
+  const tracks = new Map([...tracker.tracks.keys()].map(id => [id, []]));
+  const summary = {looks: 0, seen: 0, stops: 0, lost: 0, pairs: 0, jumps: 0, outside: 0, marks: {right: 0, wrong: 0, missing: 0}};
+  const events = [];
+  const looks = [];
+  const last = new Map();
+  let wanted = 0, placedCount = 0;
+  for (const look of rec.looks) {
+    if (look.t <= first.time_s + 1e-6) continue;
+    const {placed, lost, pairs} = P.trackStep(tracker, look.t, look.people);
+    const coasting = new Map([...tracker.tracks.values()].filter(track => !placed.has(track.id)).map(track => [track.id, {x: track.x, y: track.y}]));
+    looks.push({t: look.t, placed, coasting});
+    summary.looks++;
+    wanted += tracker.tracks.size;
+    placedCount += placed.size;
+    for (const [id, at] of placed) {
+      const person = look.people[at.index];
+      const prev = last.get(id);
+      if (prev) {
+        const d = Math.hypot(person.x - prev.x, person.y - prev.y), dt = look.t - prev.t;
+        if (d > o.maxSpeed * dt + o.noise) {
+          summary.jumps++;
+          events.push({t: look.t, kind: 'jump', ids: [id], text: `${id} jumped ${d.toFixed(1)} yd in ${dt.toFixed(2)} s`});
+        }
+      }
+      last.set(id, {x: person.x, y: person.y, t: look.t});
+      tracks.get(id)?.push({t: look.t, x: person.x, y: person.y, how: at.faint ? 'faint' : at.shared ? 'shared' : at.behind ? 'behind' : ''});
+      if (person.x < -2 || person.x > size.length + 2 || person.y < -2 || person.y > size.width + 2) {
+        summary.outside++;
+        events.push({t: look.t, kind: 'outside', ids: [id], text: `${id} outside the field (${person.x.toFixed(1)}, ${person.y.toFixed(1)}, ${person.team ?? 'no colour'})`});
+      }
+    }
+    if (lost.length || pairs.length) {
+      summary.stops++;
+      summary.lost += lost.length;
+      summary.pairs += pairs.length;
+      if (lost.length) events.push({t: look.t, kind: 'lost', ids: lost, text: `stop: lost ${lost.join(', ')}`});
+      for (const pair of pairs) events.push({t: look.t, kind: 'pair', ids: pair, text: `stop: who's who ${pair.join(' / ')}`});
+    }
+    // marked here: score where the tracker had them, then (correct) put them there
+    const mark = marks.get(Math.round(look.t * 1000));
+    for (const player of mark?.players ?? []) {
+      const at = ground(player);
+      if (!at) continue;
+      const mine = placed.get(player.player_id);
+      const person = mine && look.people[mine.index];
+      const verdict = !person ? 'missing' : Math.hypot(person.x - at.x, person.y - at.y) <= 1.5 ? 'right' : 'wrong';
+      summary.marks[verdict]++;
+      if (verdict !== 'right') events.push({t: look.t, kind: 'mark', ids: [player.player_id], text: `mark: ${player.player_id} was ${verdict === 'wrong' ? 'on someone else' : 'not placed'}`});
+      if (correct) {
+        P.placeTrack(tracker, {id: player.player_id, x: at.x, y: at.y, t: look.t});
+        last.set(player.player_id, {x: at.x, y: at.y, t: look.t});
+      }
+    }
+  }
+  summary.seen = +(placedCount / Math.max(1, wanted)).toFixed(3);
+  return {summary, looks, tracks, events};
+}

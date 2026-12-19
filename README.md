@@ -196,7 +196,9 @@ With the stats, the panorama and the field's corners in, each point's row under 
     field (a few pixels on the far side is a yard or more of depth), for everyone at once;
   - a player with no sure box gets a less sure one close by; two players standing together can share one
     box; one hidden behind the player marking them takes that player's box, as a last resort;
-  - a player not seen keeps going along their path, and is picked up again near it, for up to 4 s.
+  - a player not seen keeps going along their path, and is picked up again near it, for up to 4 s;
+  - nobody is matched further from where they were last seen than anyone could run (10 yd a second, plus
+    3 yd for where the feet are read to be), so a player can't jump to the sideline or an observer.
 
   It keeps a moment every half second (playback moves the names smoothly between them), and takes about a
   second per second of play on a computer with WebGPU. It **stops to ask** when it has lost someone for 2 s,
@@ -219,6 +221,32 @@ With the stats, the panorama and the field's corners in, each point's row under 
 
 Telling who's who is by hand at the pull for now: suggestions (who's who from the last point, jersey
 numbers) come next.
+
+### The tracking lab
+
+`lab/` is a separate page for trying Follow on a point, not part of the site (nothing links to it). Serve
+the repo (`npm run serve`) and open http://localhost:8000/lab/. Open the panorama and the points export
+(Export JSON from the site, after marking the field; the stats are optional, for the camera's lens and
+players' names), pick a point and **Record the point**: it runs the player finder four times a second through
+the point, as Follow does, and keeps what it found (where each person stood, their box, jersey colour), not
+the picture. **Save recording** keeps that as a file, so next time it opens in a moment, without the footage.
+
+Then the tracker runs over the recording again whenever something changes, in well under a second:
+
+- the picture with every box (white: your colour, blue: theirs, orange: neither; dashed: less sure) and
+  each player's tag on whoever the tracker has them on (a dashed tag where they're carried on unseen);
+- the field from above, with each player's path over the last 4 s;
+- the events: every stop (lost, who's who), every jump further than anyone can run, every look a player
+  spends outside the field; click one to go there;
+- **marks**: pick a player and click them in the picture or on the map, where they really are. Each mark
+  scores the tracker (right within 1.5 yd, on someone else, or not placed) and, as a fix after a stop does,
+  puts them right from there (or only scores, with the box unticked). A point whose line was placed in the
+  site starts from it, and its moments placed by hand become marks;
+- **settings**: every tracking setting (`TRACKING` in `src/line_placement.js`), with the score beside the
+  defaults' so a change shows at once whether it's better; **Copy changed** copies them.
+
+`npm run replay -- recording.json [--log] [--score-only] [--set name=value]` does the same from the command
+line (`scripts/replay.mjs`, over `lab/replay.js`).
 
 ### Watching the panorama
 
@@ -340,6 +368,8 @@ who, and tying the stats' moments to where they happened.
 - `src/game_view.js`: the player's picture and controls: media controls, the game video / panorama switch,
   and the overlays.
 - `src/app.js`, `index.html`, `src/style.css`: the page. No framework, no build step.
+- `lab/`: the tracking lab (see The tracking lab): `lab/replay.js` runs the tracker over a recording and
+  scores it (pure), `lab/lab.js` is the page. `scripts/replay.mjs` is the same from the command line.
 - `test/`: `npm test` (node's built-in test runner; Node 20+). The clip tests cut a made-up movie (a sample
   table over fake bytes), so no footage is needed.
 
