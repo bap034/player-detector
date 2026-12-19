@@ -392,7 +392,8 @@ committing a change to the site, run:
 npm run release
 ```
 
-It stamps a new version on the stylesheet and every module in `src/`. `npm test` fails if a module is missing
+It stamps a new version on the stylesheet and every module in `src/`, in `index.html` and in the tracking
+lab's `lab/index.html` (which also stamps its own script, stylesheet and `replay.js`). `npm test` fails if a module is missing
 from the import map or the versions disagree. The page's own imports stay plain (`'./points_model.js'`); the
 import map sends each to its versioned address.
 

@@ -28,16 +28,34 @@ export function releaseBlock(version, modules) {
   ].join('\n');
 }
 
-export function stamp(html, version, modules) {
+export function stamp(html, version, modules, block = releaseBlock) {
   const start = html.indexOf(BEGIN);
   const end = html.indexOf(END);
-  if (start < 0 || end < start) throw Error('index.html has no release block');
-  return html.slice(0, start) + releaseBlock(version, modules) + html.slice(end + END.length);
+  if (start < 0 || end < start) throw Error('the page has no release block');
+  return html.slice(0, start) + block(version, modules) + html.slice(end + END.length);
+}
+
+/** The tracking lab's head block: its stylesheets, an import map for src/ and its own modules, and its script. */
+export function labBlock(version, modules) {
+  const imports = Object.fromEntries([
+    ...modules.map(name => [`../src/${name}`, `../src/${name}?v=${version}`]),
+    ['./replay.js', `./replay.js?v=${version}`],
+  ]);
+  return [
+    BEGIN,
+    `<link rel="stylesheet" href="../src/style.css?v=${version}">`,
+    `<link rel="stylesheet" href="lab.css?v=${version}">`,
+    `<script type="importmap">${JSON.stringify({imports}, null, 2)}</script>`,
+    `<script type="module" src="lab.js?v=${version}"></script>`,
+    END,
+  ].join('\n');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const modules = readdirSync(`${root}src`).filter(name => name.endsWith('.js')).sort();
   const version = newVersion();
   writeFileSync(indexPath, stamp(readFileSync(indexPath, 'utf8'), version, modules));
-  console.log(`index.html now loads version ${version} (${modules.length} modules + style.css)`);
+  const labPath = `${root}lab/index.html`;
+  writeFileSync(labPath, stamp(readFileSync(labPath, 'utf8'), version, modules, labBlock));
+  console.log(`index.html and lab/index.html now load version ${version} (${modules.length} modules + style.css)`);
 }
