@@ -249,7 +249,8 @@ Then the tracker runs over the recording again whenever something changes, in we
   site starts from it, and its moments placed by hand become marks;
 - **Follow**: which team's players to track, ours to begin with. A point without a placed line starts from
   the team's players at the first look, at most seven (a line), those on the field before anyone past its
-  lines; switching team keeps each side's marks;
+  lines, all from one end. The list always has seven: one not found at the start (two standing as one box)
+  waits to be placed by a mark, and two players can be marked on one box; switching team keeps each side's marks;
 - **settings**: every tracking setting (`edge` is how far past the field's lines a player can still be
   matched, to try keeping the sideline out), from `TRACKING` in `src/line_placement.js`, with the score beside the
   defaults' so a change shows at once whether it's better; **Copy changed** copies them.

@@ -59,7 +59,8 @@ test('a point without a placed line starts from at most seven of the team, those
   // the other team: their three, and back again to the same seven
   const them = switchTeam({...rec, ...start});
   assert.equal(them.following, 'them');
-  assert.deepEqual(them.players, ['T1', 'T2', 'T3']);
+  assert.deepEqual(them.players, ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']);
+  assert.equal(them.frames[0].players.length, 3);
   const back = switchTeam(them);
   assert.equal(back.following, 'us');
   assert.deepEqual(back.players, start.players);
@@ -74,4 +75,20 @@ test('the start takes the team from one end only: nobody starts a point at both 
   const rec = {colors: {us: '#f4f4f4', them: '#112454'}, size: {length: 110, width: 40, endzone: 20}, looks: [{t: 0, people}]};
   const start = autoStart(rec);
   assert.deepEqual(start.frames[0].players.map(p => p.u), [900, 900, 900, 900, 900]);
+});
+
+test('a player not found at the start is listed, and a mark puts them in, even on a teammate\'s box', async () => {
+  const {autoStart} = await import('../lab/replay.js');
+  // two found where three stand: the third is in one of the boxes
+  const looks = [0, 0.25, 0.5, 0.75].map(t => ({t, people: [personAt(90, 10), personAt(90, 20)]}));
+  const rec = {kind: KIND, version: 1, fit: CAMERA, size: F.DEFAULT_FIELD, colors: {}, looks};
+  const start = autoStart(rec);
+  assert.equal(start.players.length, 7);
+  assert.equal(start.frames[0].players.length, 2);
+  // P3 placed on P2's box at the start: both are followed from there
+  start.frames[0].players.push({...start.frames[0].players[1], player_id: 'P3'});
+  const {tracks, summary} = replay({...rec, ...start});
+  assert.equal(tracks.get('P3').length, 3);
+  assert.equal(tracks.get('P2').length, 3);
+  assert.equal(summary.jumps, 0);
 });

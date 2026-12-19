@@ -6,34 +6,34 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612192021">
-<link rel="stylesheet" href="lab.css?v=202612192021">
+<link rel="stylesheet" href="../src/style.css?v=202612192350">
+<link rel="stylesheet" href="lab.css?v=202612192350">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612192021",
-    "../src/clips.js": "../src/clips.js?v=202612192021",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612192021",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612192021",
-    "../src/detection.js": "../src/detection.js?v=202612192021",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612192021",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612192021",
-    "../src/game_view.js": "../src/game_view.js?v=202612192021",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612192021",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612192021",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612192021",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612192021",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612192021",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612192021",
-    "../src/points_model.js": "../src/points_model.js?v=202612192021",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612192021",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612192021",
-    "../src/scanner.js": "../src/scanner.js?v=202612192021",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612192021",
-    "../src/zip.js": "../src/zip.js?v=202612192021",
-    "./replay.js": "./replay.js?v=202612192021"
+    "../src/app.js": "../src/app.js?v=202612192350",
+    "../src/clips.js": "../src/clips.js?v=202612192350",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612192350",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612192350",
+    "../src/detection.js": "../src/detection.js?v=202612192350",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612192350",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612192350",
+    "../src/game_view.js": "../src/game_view.js?v=202612192350",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612192350",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612192350",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612192350",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612192350",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612192350",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612192350",
+    "../src/points_model.js": "../src/points_model.js?v=202612192350",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612192350",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612192350",
+    "../src/scanner.js": "../src/scanner.js?v=202612192350",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612192350",
+    "../src/zip.js": "../src/zip.js?v=202612192350",
+    "./replay.js": "./replay.js?v=202612192350"
   }
 }</script>
-<script type="module" src="lab.js?v=202612192021"></script>
+<script type="module" src="lab.js?v=202612192350"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -119,7 +119,7 @@
       <h2>Score</h2>
       <div id="score"></div>
       <label class="muted"><input type="checkbox" id="correct" checked> Marks put players right (as fixes after a stop do); off: they only score</label>
-      <h2>Players <span class="muted">pick one, then click them in the picture or on the map to mark where they really are</span></h2>
+      <h2>Players <span class="muted">pick one, then click them in the picture or on the map to mark where they really are; two standing as one can share a box</span></h2>
       <ol id="players" class="pick-list"></ol>
       <h2>Events</h2>
       <ol id="events"></ol>

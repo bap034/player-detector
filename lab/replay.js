@@ -47,7 +47,7 @@ export function replay(rec, options = {}, {correct = true} = {}) {
     if (at) P.placeTrack(tracker, {id: player.player_id, x: at.x, y: at.y, t: first.time_s});
   }
   const o = tracker.options;
-  const tracks = new Map([...tracker.tracks.keys()].map(id => [id, []]));
+  const tracks = new Map([...new Set([...(rec.players ?? []), ...tracker.tracks.keys()])].map(id => [id, []]));
   const summary = {looks: 0, seen: 0, stops: 0, lost: 0, pairs: 0, jumps: 0, outside: 0, marks: {right: 0, wrong: 0, missing: 0}};
   const events = [];
   const looks = [];
@@ -95,7 +95,7 @@ export function replay(rec, options = {}, {correct = true} = {}) {
       const verdict = !person ? 'missing' : Math.hypot(person.x - at.x, person.y - at.y) <= 1.5 ? 'right' : 'wrong';
       summary.marks[verdict]++;
       if (verdict !== 'right') events.push({t: look.t, kind: 'mark', ids: [player.player_id], text: `mark: ${player.player_id} was ${verdict === 'wrong' ? 'on someone else' : 'not placed'}`});
-      if (correct) {
+      if (correct || !tracker.tracks.has(player.player_id)) {   // a player first placed here starts here either way
         P.placeTrack(tracker, {id: player.player_id, x: at.x, y: at.y, t: look.t});
         last.set(player.player_id, {x: at.x, y: at.y, t: look.t});
       }
@@ -128,8 +128,10 @@ export function autoStart(rec, prefix = 'P') {
   }
   ours = ours.sort((a, b) => outside(a) - outside(b) || (b.box?.score ?? 1) - (a.box?.score ?? 1))
     .slice(0, ON_FIELD);
+  // always a whole line: those not found (two standing as one, say) are listed, to be placed by a mark
   const frame = {time_s: rec.looks[0].t, players: ours.map((p, i) => ({player_id: `${prefix}${i + 1}`, u: p.u, v: p.v}))};
-  return {players: frame.players.map(p => p.player_id), frames: [frame]};
+  const players = Array.from({length: ON_FIELD}, (_, i) => `${prefix}${i + 1}`);
+  return {players, frames: [frame], picked: true};
 }
 
 /**

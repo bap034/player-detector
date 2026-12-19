@@ -111,7 +111,7 @@ const LOAD = {
   },
   recording(file, data, handle) {
     // a start the lab picked itself, with no marks yet: pick it again, in case the picking has improved
-    const auto = data.frames?.length === 1 && data.players?.every(id => /^[PT]\d+$/.test(id));
+    const auto = data.picked !== false && data.frames?.length === 1 && data.players?.every(id => /^[PT]\d+$/.test(id));
     if (auto) Object.assign(data, autoStart(data, data.following === 'them' ? 'T' : 'P'));
     lab.rec = data;
     lab.recHandle = handle ?? null;
@@ -434,7 +434,9 @@ function prepare() {
   showTeams();
   lab.teamed = withTeams(lab.rec);
   lab.index = 0;
-  lab.selected = lab.rec.players[0] ?? null;
+  // the first player still to place, if any (not found at the start), else the first
+  const started = new Set(lab.rec.frames[0]?.players.map(p => p.player_id));
+  lab.selected = lab.rec.players.find(id => !started.has(id)) ?? lab.rec.players[0] ?? null;
   openStage();
   rerun();
 }
@@ -541,7 +543,9 @@ function mark(u, v) {
     lab.rec.frames.push(frame);
     lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
   }
+  // two players can be marked on one box: two standing together are often found as one
   frame.players = frame.players.filter(p => p.player_id !== lab.selected).concat({player_id: lab.selected, ...spot});
+  lab.rec.picked = false;
   lab.teamed.frames = lab.rec.frames;
   const ids = lab.rec.players;
   lab.selected = ids[(ids.indexOf(lab.selected) + 1) % ids.length];
@@ -559,6 +563,7 @@ function unmark(id) {
   const frame = here && lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   if (!frame) return;
   frame.players = frame.players.filter(p => p.player_id !== id);
+  lab.rec.picked = false;
   if (!frame.players.length && frame !== lab.rec.frames[0]) lab.rec.frames.splice(lab.rec.frames.indexOf(frame), 1);
   lab.teamed.frames = lab.rec.frames;
   rerun();
@@ -684,7 +689,8 @@ function renderPlayers(entry) {
   const here = look();
   const marked = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   $('players').innerHTML = lab.rec.players.map(id => {
-    const state = marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.placed.has(id) ? 'tracked' : entry?.coasting.has(id) ? 'unseen' : '';
+    const state = marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.placed.has(id) ? 'tracked' : entry?.coasting.has(id) ? 'unseen'
+      : 'not placed yet: pick, then click them';
     return `<li data-player="${escape(String(id))}" class="${id === lab.selected ? 'selected' : ''}"><span class="dot" style="background:${colorOf(id)}"></span>` +
       `<span class="what">${escape(nameOf(id))}</span><span class="state">${state}${state === 'marked' ? ' <button class="remove" data-unmark="1">×</button>' : ''}</span></li>`;
   }).join('');
