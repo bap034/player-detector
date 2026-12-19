@@ -247,7 +247,11 @@ Then the tracker runs over the recording again whenever something changes, in we
   scores the tracker (right within 1.5 yd, on someone else, or not placed) and, as a fix after a stop does,
   puts them right from there (or only scores, with the box unticked). A point whose line was placed in the
   site starts from it, and its moments placed by hand become marks;
-- **settings**: every tracking setting (`TRACKING` in `src/line_placement.js`), with the score beside the
+- **Follow**: which team's players to track, ours to begin with. A point without a placed line starts from
+  the team's players at the first look, at most seven (a line), those on the field before anyone past its
+  lines; switching team keeps each side's marks;
+- **settings**: every tracking setting (`edge` is how far past the field's lines a player can still be
+  matched, to try keeping the sideline out), from `TRACKING` in `src/line_placement.js`, with the score beside the
   defaults' so a change shows at once whether it's better; **Copy changed** copies them.
 
 `npm run replay -- recording.json [--log] [--score-only] [--set name=value]` does the same from the command

@@ -229,3 +229,12 @@ test('a placed player moves smoothly between the moments they were placed at', (
   assert.deepEqual(P.playersAt(frames, 16), []);
   assert.deepEqual(P.playersAt([], 1), []);
 });
+
+test('edge: nobody further past the field lines than edge is matched', () => {
+  const fit = {...CAMERA};
+  const track = P.createTracker([{id: 'A', x: 50, y: 0, t: 0}], {fit, edge: 1});
+  const off = {x: 50, y: -1.2, team: 'us', box: {score: 0.9}};
+  assert.equal(P.trackStep(track, 0.25, [off]).placed.has('A'), false);
+  const wide = P.createTracker([{id: 'A', x: 50, y: 0, t: 0}], {fit, edge: 3});
+  assert.equal(P.trackStep(wide, 0.25, [off]).placed.has('A'), true);
+});

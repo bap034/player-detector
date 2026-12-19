@@ -303,6 +303,7 @@ export const TRACKING = {
   maxReach: 8,      // yards: the most it grows to
   maxSpeed: 10,     // yards a second: nobody is matched further from where they were last seen than this allows
   noise: 3,         // yards: on top of that, for where the feet are read to be
+  edge: 3,          // yards past the field's lines a player can still be matched (on the line: 0)
   smooth: 0.7,      // how far a match moves a player from where expected to where seen (1: all the way)
   steer: 0.35,      // how much of what's left changes their speed
   fade: 0.85,       // a player not seen keeps this much of their speed each look
@@ -352,8 +353,12 @@ export function trackStep(state, t, people, {only = null} = {}) {
   const placed = new Map();
   const used = new Set();
   const teamCost = person => person.team === 'us' || person.team === 'them' ? 0 : o.unknown;
+  // nobody further than edge past the field's lines (the sideline's bench and observers)
+  const field = o.fit?.field;
+  const near = person => !field || person.x == null ||
+    Math.max(-person.x, person.x - field.length, -person.y, person.y - field.width) <= o.edge;
   const match = (rows, slack, pick) => {
-    const columns = people.map((person, index) => index).filter(index => !used.has(index) && pick(people[index]));
+    const columns = people.map((person, index) => index).filter(index => !used.has(index) && near(people[index]) && pick(people[index]));
     if (!rows.length || !columns.length) return [];
     const cost = rows.map((want, i) => [
       ...columns.map(index => {

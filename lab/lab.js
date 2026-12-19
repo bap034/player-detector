@@ -7,7 +7,7 @@ import * as M from '../src/points_model.js';
 import * as S from '../src/stats_import.js';
 import {detectPeople} from '../src/person_detector.js';
 import {createPanoramaStage, drawFieldLines, fieldMapBase, mapPoint, clock} from '../src/panorama_stage.js';
-import {KIND, replay, withTeams} from './replay.js';
+import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
 
 const $ = id => document.getElementById(id);
 $('not-running').hidden = true;   // shown by the page itself until this code runs
@@ -106,6 +106,7 @@ const LOAD = {
       .map(player => [String(player.id), player.number ? `${player.number} ${player.name}` : player.name]))));
     $('game').innerHTML = lab.games.map((game, i) => `<option value="${i}">${escape([game.date, game.tournament, `${game.us ?? ''} vs ${game.opponent ?? ''}`].filter(Boolean).join(' · '))}</option>`).join('');
     $('game-pick').hidden = !lab.games.length;
+    if (lab.rec) showTeams();
     render();
   },
   recording(file, data, handle) {
@@ -342,8 +343,9 @@ async function record() {
   lab.rec = {
     kind: KIND, version: 1, title: $('point').selectedOptions[0]?.textContent ?? '', fit, size, colors,
     point: {start_s: point.start_s, end_s: Number.isFinite(pointEnd(point)) ? pointEnd(point) : null},
-    ...startFrom(point, looks, fit, colors), looks,
+    looks,
   };
+  Object.assign(lab.rec, startFrom(point, lab.rec));
   say('record-state', `Recorded ${looks.length} looks (${clock(looks[0].t)}–${clock(looks.at(-1).t)}). Save the recording to skip this next time.`);
   prepare();
   updateButtons();
@@ -353,17 +355,14 @@ async function record() {
  * Where the players start, and marks: from the point's line if it was placed in the site (the first moment
  * with players placed by hand, and every later one as a mark), else our team's players at the first look.
  */
-function startFrom(point, looks, fit, colors) {
+function startFrom(point, rec) {
   const confirmed = (point.line?.frames ?? []).map(frame => ({time_s: frame.time_s,
     players: frame.players.filter(p => !p.guess).map(p => ({player_id: p.player_id, u: p.u, v: p.v}))})).filter(frame => frame.players.length);
   if (confirmed.length) {
     const players = [...new Set((point.line?.frames ?? []).flatMap(frame => frame.players.map(p => p.player_id)))];
     return {players, frames: confirmed};
   }
-  const first = withTeams({colors, looks: [looks[0]]}).looks[0];
-  const ours = first.people.filter(p => p.team === 'us' && p.box.score >= P.TRACKING.sure);
-  const frame = {time_s: looks[0].t, players: ours.map((p, i) => ({player_id: `P${i + 1}`, u: p.u, v: p.v}))};
-  return {players: frame.players.map(p => p.player_id), frames: [frame]};
+  return autoStart(rec, 'P');
 }
 
 $('save-recording').addEventListener('click', saveRecording);
@@ -402,10 +401,34 @@ async function saveRecording() {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+// ---- which team to follow
+
+function teamNames() {
+  const game = lab.games[Number($('game').value)];
+  return {us: game?.us || 'Your team', them: game?.opponent || 'Opponents'};
+}
+
+function showTeams() {
+  const names = teamNames();
+  const colors = lab.rec?.colors ?? {};
+  $('team').innerHTML = ['us', 'them'].map(side =>
+    `<option value="${side}">${escape(names[side])}${colors[side] ? ` (${escape(colors[side])})` : ''}</option>`).join('');
+  $('team').value = lab.rec?.following === 'them' ? 'them' : 'us';
+  $('team-pick').hidden = !lab.rec;
+}
+
+$('game').addEventListener('change', () => lab.rec && showTeams());
+$('team').addEventListener('change', () => {
+  if (!lab.rec || ($('team').value === 'them') === (lab.rec.following === 'them')) return;
+  lab.rec = switchTeam(lab.rec);
+  prepare();
+});
+
 // ---- running the tracker
 
 function prepare() {
   lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
+  showTeams();
   lab.teamed = withTeams(lab.rec);
   lab.index = 0;
   lab.selected = lab.rec.players[0] ?? null;

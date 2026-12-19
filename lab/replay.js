@@ -14,12 +14,14 @@ export const KIND = 'player-detector tracking recording';
 /** Splits each look's people into teams by jersey colour again (so colour handling can be tried too). */
 export function withTeams(rec) {
   if (!rec.colors?.us || !rec.colors?.them) return rec;
+  // following the other team: their colour is the one to follow ('us' to the tracker)
+  const colors = rec.following === 'them' ? {us: rec.colors.them, them: rec.colors.us} : rec.colors;
   const looks = rec.looks.map(look => {
     const sure = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab && (p.box?.score ?? 1) >= P.TRACKING.sure);
     const all = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab);
     const teams = new Array(look.people.length).fill(null);
     // sure boxes are split among themselves (as the app does); the rest along with everyone
-    const split = list => P.splitTeams(list.map(([p]) => p.lab), rec.colors.us, rec.colors.them);
+    const split = list => P.splitTeams(list.map(([p]) => p.lab), colors.us, colors.them);
     split(all).forEach((team, k) => { teams[all[k][1]] = team.team; });
     split(sure).forEach((team, k) => { teams[sure[k][1]] = team.team; });
     return {...look, people: look.people.map((p, i) => ({...p, team: teams[i] ?? p.team ?? null}))};
@@ -101,4 +103,33 @@ export function replay(rec, options = {}, {correct = true} = {}) {
   }
   summary.seen = +(placedCount / Math.max(1, wanted)).toFixed(3);
   return {summary, looks, tracks, events};
+}
+
+export const ON_FIELD = 7;
+
+/**
+ * Where to start when no line was placed: the team's players at the first look, at most seven (a team's
+ * line), those on the field before anyone past its lines, then the surest. Ids are prefix + 1, 2, …
+ */
+export function autoStart(rec, prefix = 'P') {
+  const first = withTeams({...rec, looks: [rec.looks[0]]}).looks[0];
+  const size = rec.size;
+  const outside = p => size ? Math.max(0, -p.x, p.x - size.length, -p.y, p.y - size.width) : 0;
+  const ours = first.people.filter(p => p.team === 'us' && (p.box?.score ?? 1) >= P.TRACKING.sure)
+    .sort((a, b) => outside(a) - outside(b) || (b.box?.score ?? 1) - (a.box?.score ?? 1))
+    .slice(0, ON_FIELD);
+  const frame = {time_s: rec.looks[0].t, players: ours.map((p, i) => ({player_id: `${prefix}${i + 1}`, u: p.u, v: p.v}))};
+  return {players: frame.players.map(p => p.player_id), frames: [frame]};
+}
+
+/**
+ * The recording following the other team: its players and marks swap with those kept for the other side
+ * (started at the first look the first time).
+ */
+export function switchTeam(rec) {
+  const following = rec.following === 'them' ? 'us' : 'them';
+  const next = {...rec, following, players: null, frames: null,
+    other: {players: rec.players, frames: rec.frames}};
+  const kept = rec.other ?? autoStart(next, following === 'them' ? 'T' : 'P');
+  return {...next, players: kept.players, frames: kept.frames};
 }

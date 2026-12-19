@@ -43,3 +43,24 @@ test('a recording replays: stops, marks, and players that left the field are cou
   assert.deepEqual(summary.marks, {right: 1, wrong: 0, missing: 0});
   assert.equal(tracks.get('A').length, 16);
 });
+
+test('a point without a placed line starts from at most seven of the team, those on the field first', async () => {
+  const {autoStart, switchTeam} = await import('../lab/replay.js');
+  const white = [96, 0, 0], navy = [16, 8, -35];
+  const person = (x, y, lab, score = 0.9) => ({x, y, u: x * 10, v: y * 10, lens: 0, lab, box: {x: 0, y: 0, w: 1, h: 1, score}});
+  // nine in white: seven on the field, one on the sideline, one by the far end; three in navy
+  const people = [person(5, 5, white), person(10, 5, white), person(15, 5, white), person(20, 5, white),
+    person(25, 5, white), person(30, 5, white), person(35, 5, white), person(50, -6, white, 0.99),
+    person(115, 20, white, 0.99), person(60, 20, navy), person(62, 20, navy), person(64, 20, navy)];
+  const rec = {colors: {us: '#f4f4f4', them: '#112454'}, size: {length: 110, width: 40, endzone: 20}, looks: [{t: 1, people}]};
+  const start = autoStart(rec, 'P');
+  assert.equal(start.players.length, 7);
+  assert.deepEqual(start.frames[0].players.map(p => p.u).sort((a, b) => a - b), [50, 100, 150, 200, 250, 300, 350]);
+  // the other team: their three, and back again to the same seven
+  const them = switchTeam({...rec, ...start});
+  assert.equal(them.following, 'them');
+  assert.deepEqual(them.players, ['T1', 'T2', 'T3']);
+  const back = switchTeam(them);
+  assert.equal(back.following, 'us');
+  assert.deepEqual(back.players, start.players);
+});
