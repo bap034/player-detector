@@ -6,43 +6,40 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612191942">
-<link rel="stylesheet" href="lab.css?v=202612191942">
+<link rel="stylesheet" href="../src/style.css?v=202612191948">
+<link rel="stylesheet" href="lab.css?v=202612191948">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612191942",
-    "../src/clips.js": "../src/clips.js?v=202612191942",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612191942",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612191942",
-    "../src/detection.js": "../src/detection.js?v=202612191942",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612191942",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612191942",
-    "../src/game_view.js": "../src/game_view.js?v=202612191942",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612191942",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612191942",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612191942",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612191942",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612191942",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612191942",
-    "../src/points_model.js": "../src/points_model.js?v=202612191942",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612191942",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612191942",
-    "../src/scanner.js": "../src/scanner.js?v=202612191942",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612191942",
-    "../src/zip.js": "../src/zip.js?v=202612191942",
-    "./replay.js": "./replay.js?v=202612191942"
+    "../src/app.js": "../src/app.js?v=202612191948",
+    "../src/clips.js": "../src/clips.js?v=202612191948",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612191948",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612191948",
+    "../src/detection.js": "../src/detection.js?v=202612191948",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612191948",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612191948",
+    "../src/game_view.js": "../src/game_view.js?v=202612191948",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612191948",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612191948",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612191948",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612191948",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612191948",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612191948",
+    "../src/points_model.js": "../src/points_model.js?v=202612191948",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612191948",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612191948",
+    "../src/scanner.js": "../src/scanner.js?v=202612191948",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612191948",
+    "../src/zip.js": "../src/zip.js?v=202612191948",
+    "./replay.js": "./replay.js?v=202612191948"
   }
 }</script>
-<script type="module" src="lab.js?v=202612191942"></script>
+<script type="module" src="lab.js?v=202612191948"></script>
 <!-- release:end -->
 </head>
 <body>
 <main class="lab">
   <header>
-    <h1>Tracking lab <span>for trying Follow on a point, without the site</span></h1>
-    <p class="muted">Everything stays on this computer. Record what the player finder sees in a point once, then the
-      tracker runs over it again in a moment: change a setting, mark where players really were, and see the score.
-      Keys: ← → one look (¼ s), ⇧← ⇧→ one second, space plays, 1–9 picks a player, then click them in the picture.</p>
+    <h1>Tracking lab <span>try Follow on one point, again and again, without the site</span></h1>
   </header>
 
   <p id="not-running" class="lab-warning">The lab's code isn't running, so nothing here will respond. Open it from
@@ -50,25 +47,59 @@
     http://localhost:8000/lab/ after <code>npm run serve</code>: opened straight from the file on disk, the browser
     won't run it.</p>
 
-  <section class="lab-files">
-    <label class="button">Panorama… <input type="file" id="panorama-file" accept="video/*" hidden></label>
-    <label class="button">Points export… <input type="file" id="points-file" accept=".json,application/json" hidden></label>
-    <label class="button">Stats (optional)… <input type="file" id="stats-file" accept=".json,application/json" hidden></label>
-    <label class="button">Open recording… <input type="file" id="recording-file" accept=".json,application/json" hidden></label>
-    <button id="reopen" class="primary" hidden>Reopen</button>
-    <button id="forget" hidden title="Stop remembering which files were opened here">Forget files</button>
-    <span id="files-state" class="muted">Or drop the files anywhere on the page.</span>
-  </section>
+  <ol class="lab-steps">
+    <li id="step-files" class="lab-step">
+      <h2><span class="n">1</span> Open the files</h2>
+      <p class="muted">Drop them anywhere on this page, or use the buttons. Everything stays on this computer.</p>
+      <div class="lab-files">
+        <span class="have" id="have-panorama"></span>
+        <label class="button">Panorama… <input type="file" id="panorama-file" accept="video/*" hidden></label>
+        <span class="muted">Veo's panorama of the game: the one showing the whole field.</span>
 
-  <section class="lab-record">
-    <label>Point <select id="point"></select></label>
-    <label id="game-pick" hidden>Camera from <select id="game"></select></label>
-    <button id="record" class="primary" disabled>Record the point</button>
-    <button id="save-recording" disabled>Save recording</button>
-    <span id="record-state" class="muted"></span>
-  </section>
+        <span class="have" id="have-points"></span>
+        <label class="button">Points export… <input type="file" id="points-file" accept=".json,application/json" hidden></label>
+        <span class="muted">From the site: <b>Export JSON</b>, after marking the field. It gives the points and where the field is.</span>
 
-  <div class="lab-layout">
+        <span class="have" id="have-stats"></span>
+        <label class="button">Stats… <input type="file" id="stats-file" accept=".json,application/json" hidden></label>
+        <span class="muted">Optional: the camera's lens, and players' names on the tags.</span>
+
+        <span class="have" id="have-recording"></span>
+        <label class="button">Recording… <input type="file" id="recording-file" accept=".json,application/json" hidden></label>
+        <span class="muted">Or one you saved before in step 2: then you can go straight to step 3 (the panorama only adds the picture).</span>
+      </div>
+      <p class="lab-row">
+        <button id="reopen" class="primary" hidden>Reopen</button>
+        <button id="forget" hidden title="Stop remembering which files were opened here">Forget files</button>
+        <span id="files-state" class="muted"></span>
+      </p>
+    </li>
+
+    <li id="step-record" class="lab-step">
+      <h2><span class="n">2</span> Record a point</h2>
+      <p class="muted">The player finder looks at the point four times a second, as Follow does, and keeps where everyone
+        stood (not the picture). It takes about as long as the point. Save the recording and next time you can skip this.</p>
+      <p class="lab-row">
+        <label>Point <select id="point"></select></label>
+        <label id="game-pick" hidden>Camera from <select id="game"></select></label>
+        <button id="record" class="primary" disabled>Record the point</button>
+        <button id="save-recording" disabled>Save recording</button>
+        <span id="record-state" class="muted"></span>
+      </p>
+    </li>
+
+    <li id="step-review" class="lab-step">
+      <h2><span class="n">3</span> Check the tracking</h2>
+      <p class="muted">Play it (space) or step through it (← →, ⇧ for a second at a time). Each tag shows who the tracker
+        thinks that person is. Where it's wrong, pick the player in the list (or press 1–9) and click where they really
+        are, in the picture or on the map: that marks it, and the score counts it. The events list every stop and every
+        impossible jump; click one to go there. Change a setting and the whole point reruns at once, scored against the
+        defaults.</p>
+      <p id="review-wait" class="muted">Waiting for a recording (step 2, or open one in step 1).</p>
+    </li>
+  </ol>
+
+  <div class="lab-layout" id="workspace" hidden>
     <div class="lab-view">
       <div class="field-stage" id="stage" tabindex="0"><canvas id="canvas"></canvas>
         <p id="no-picture" class="muted">Open the panorama to see the picture (the tracking works without it).</p>

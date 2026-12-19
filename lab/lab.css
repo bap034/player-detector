@@ -1,8 +1,21 @@
-.lab { max-width: 1500px; margin: 0 auto; padding: 12px 16px 40px; }
-.lab header p { max-width: 900px; margin: 4px 0 10px; }
+.lab { display: block; flex: none; width: 100%; max-width: 1500px; margin: 0 auto; padding: 0 16px 40px; }
+body:has(.lab) { height: auto; min-height: 100%; }
+.lab header { padding: 14px 0 10px; border: 0; }
+.lab-steps { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.lab-step { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.lab-step > p { margin: 4px 0 8px; font-size: 13px; }
+.lab-step.waiting { opacity: .55; }
+.lab-step.done .n { background: #2f9e6e; }
+.lab .lab-step h2 { font-size: 15px; margin: 0 0 4px; }
+.lab-step .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; }
+.lab-files { display: grid; grid-template-columns: 18px auto 1fr; gap: 6px 8px; align-items: center; font-size: 12px; }
+.lab-files .button { text-align: center; }
+.lab-files .have { color: #57c78a; font-weight: 600; }
+.lab-files .have.missing { color: var(--muted); font-weight: 400; }
+.lab-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 0; }
+.lab-row:empty { display: none; }
 .lab h2 { font-size: 14px; margin: 14px 0 6px; display: flex; gap: 8px; align-items: center; }
 .lab h2 .muted { font-weight: 400; font-size: 12px; }
-.lab-files, .lab-record { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .lab-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 14px; }
 .lab-view .field-stage { height: min(72vh, 820px); }
 #no-picture { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
@@ -28,6 +41,7 @@
 .pick-list li .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .lab-side .pick-list li { grid-template-columns: 14px 1fr auto; cursor: pointer; }
 @media (max-width: 1100px) {
+  .lab-steps { grid-template-columns: minmax(0, 1fr); }
   .lab-layout { grid-template-columns: minmax(0, 1fr); }
   .lab-view .field-stage { height: 56vh; }
 }

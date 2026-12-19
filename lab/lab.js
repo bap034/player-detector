@@ -33,7 +33,14 @@ let problems = [];                                              // what couldn't
 
 /** Which kind of file this is: 'panorama', 'points', 'stats' or 'recording', with the JSON read. */
 async function kindOf(file) {
-  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov)$/i.test(file.name)) return {kind: 'panorama'};
+  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov)$/i.test(file.name)) {
+    // Veo's panorama stacks its two lenses, so it's about as tall as it's wide; the game video is 16:9
+    const size = await videoSize(file);
+    if (size && size.height < size.width * 0.75) {
+      throw Error(`that's a ${size.width}×${size.height} video: the lab needs Veo's panorama (the whole field), not the game video`);
+    }
+    return {kind: 'panorama'};
+  }
   let data;
   try {
     data = JSON.parse(await file.text());
@@ -44,6 +51,20 @@ async function kindOf(file) {
   if (data?.kind === KIND) return {kind: 'recording', data};
   if (data?.format === S.LIBRARY_FORMAT) return {kind: 'stats', data};
   throw Error('not a points export, a stats export or a tracking recording');
+}
+
+/** A video file's width and height, or null if the browser can't read it. */
+function videoSize(file) {
+  return new Promise(resolve => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    const done = size => { URL.revokeObjectURL(url); video.removeAttribute('src'); resolve(size); };
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => done({width: video.videoWidth, height: video.videoHeight});
+    video.onerror = () => done(null);
+    setTimeout(() => done(null), 5000);
+    video.src = url;
+  });
 }
 
 /** Opens files ([{file, handle}]), whatever their kinds, in the order they depend on each other. */
@@ -100,9 +121,24 @@ const LOAD = {
 };
 
 function showOpened() {
-  const names = {points: 'Points', stats: 'Stats (names shown here only)', recording: 'Recording', panorama: 'Panorama'};
-  const line = ORDER.filter(kind => opened[kind]).map(kind => `${names[kind]}: ${opened[kind]}`).join(' · ');
+  for (const kind of ORDER) {
+    const have = $(`have-${kind}`);
+    have.textContent = opened[kind] ? '✓' : '·';
+    have.classList.toggle('missing', !opened[kind]);
+    have.title = opened[kind] ?? 'not open yet';
+    have.parentElement.querySelector(`#${kind}-file`).closest('label').title = opened[kind] ? `Open: ${opened[kind]}` : '';
+  }
+  const line = ORDER.filter(kind => opened[kind]).map(kind => `${kind[0].toUpperCase() + kind.slice(1)}: ${opened[kind]}`).join(' · ');
   say('files-state', [line, ...problems].filter(Boolean).map(text => text[0].toUpperCase() + text.slice(1)).join('. '));
+  showReopen();
+}
+
+let waitingFiles = [];   // remembered files the browser wants a click for
+
+function showReopen() {
+  const left = waitingFiles.filter(entry => !opened[entry.kind]);
+  $('reopen').hidden = !left.length;
+  $('reopen').textContent = `Reopen ${left.map(entry => entry.handle.name).join(', ')}`;
 }
 
 // the buttons: the browser's file picker (which gives a file the lab can remember) where it has one
@@ -200,18 +236,20 @@ async function reopen(ask) {
     problems.push(...gone);
     showOpened();
   }
-  $('reopen').hidden = !waiting.length;
-  $('reopen').textContent = `Reopen ${waiting.map(entry => entry.handle.name).join(', ')}`;
+  waitingFiles = waiting;
+  showReopen();
   $('forget').hidden = !entries.length;
 }
 
 $('reopen').addEventListener('click', () => reopen(true));
 $('forget').addEventListener('click', async () => {
   await store('readwrite', s => s.clear()).catch(() => {});
+  waitingFiles = [];
   $('reopen').hidden = $('forget').hidden = true;
   say('files-state', 'Forgot the files: next time, open or drop them again.');
 });
 
+showOpened();
 reopen(false);
 
 function fillPoints() {
@@ -235,8 +273,21 @@ function fitNow() {
 }
 
 function updateButtons() {
-  $('record').disabled = !(lab.doc && lab.panorama) && !lab.recording;
+  const canRecord = !!(lab.doc && lab.panorama);
+  $('record').disabled = !canRecord && !lab.recording;
   $('save-recording').disabled = !lab.rec;
+  // the steps: done, waiting for an earlier one, or the one to do now
+  const filesDone = canRecord || !!lab.rec;
+  $('step-files').classList.toggle('done', filesDone);
+  $('step-record').classList.toggle('done', !!lab.rec);
+  $('step-record').classList.toggle('waiting', !canRecord && !lab.rec);
+  $('step-review').classList.toggle('waiting', !lab.rec);
+  $('workspace').hidden = !lab.rec;
+  $('review-wait').hidden = !!lab.rec;
+  if (!lab.recording && !lab.rec) {
+    const need = [!lab.panorama && 'the panorama', !lab.doc && 'the points export'].filter(Boolean);
+    say('record-state', need.length ? `Open ${need.join(' and ')} first (step 1).` : 'Pick a point and record it.');
+  }
 }
 
 // ---- recording a point
