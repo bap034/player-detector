@@ -31,3 +31,6 @@
   .lab-layout { grid-template-columns: minmax(0, 1fr); }
   .lab-view .field-stage { height: 56vh; }
 }
+body.dropping::after { content: 'Drop the panorama, points export, stats or a recording'; position: fixed; inset: 12px;
+  display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 12px; background: rgba(15,18,22,0.85);
+  color: var(--text); font-size: 18px; pointer-events: none; z-index: 10; }

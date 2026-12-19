@@ -18,64 +18,200 @@ const r2 = value => Math.round(value * 100) / 100;
 const lab = {
   doc: null, panorama: null, stage: null, games: [], names: new Map(),
   rec: null, teamed: null, result: null, base: null, options: {},
-  index: 0, selected: null, recording: null, playing: null,
+  index: 0, selected: null, recording: null, playing: null, recHandle: null,
 };
 
-// ---- files
+// ---- files: opened with the buttons or dropped on the page, each told apart by what's in it. Where the
+// browser allows (Chrome, Edge), the lab remembers which files they were (a reference to each, kept in this
+// browser, not the file) and opens them again next time: at once if the browser still allows it, else with
+// one click on Reopen.
 
-$('points-file').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  if (!file) return;
+const ORDER = ['points', 'stats', 'recording', 'panorama'];   // the order to open several in
+const opened = {};                                              // kind → file name, for the files line
+let problems = [];                                              // what couldn't be opened, last time
+
+/** Which kind of file this is: 'panorama', 'points', 'stats' or 'recording', with the JSON read. */
+async function kindOf(file) {
+  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov)$/i.test(file.name)) return {kind: 'panorama'};
+  let data;
   try {
-    lab.doc = M.fromExport(JSON.parse(await file.text()));
-    if (!lab.doc.field) throw Error('it has no field corners: mark the field in the site first, then Export JSON');
-    fillPoints();
-    say('files-state', `Points: ${file.name}, ${lab.doc.points.length} points`);
-  } catch (error) {
-    say('files-state', `Couldn't read ${file.name}: ${error.message}`);
+    data = JSON.parse(await file.text());
+  } catch {
+    throw Error('not a video or a JSON file this lab knows');
   }
-  updateButtons();
-});
+  if (data?.format === M.FORMAT) return {kind: 'points', data};
+  if (data?.kind === KIND) return {kind: 'recording', data};
+  if (data?.format === S.LIBRARY_FORMAT) return {kind: 'stats', data};
+  throw Error('not a points export, a stats export or a tracking recording');
+}
 
-$('panorama-file').addEventListener('change', event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  lab.panorama = file;
-  openStage();
+/** Opens files ([{file, handle}]), whatever their kinds, in the order they depend on each other. */
+async function openFiles(list) {
+  const known = [];
+  problems = [];
+  for (const entry of list) {
+    try {
+      known.push({...entry, ...(await kindOf(entry.file))});
+    } catch (error) {
+      problems.push(`couldn't open ${entry.file.name}: ${error.message}`);
+    }
+  }
+  known.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  for (const entry of known) {
+    try {
+      LOAD[entry.kind](entry.file, entry.data, entry.handle);
+      opened[entry.kind] = entry.file.name;
+      if (entry.handle) remember(entry.kind, entry.handle);
+    } catch (error) {
+      problems.push(`couldn't open ${entry.file.name}: ${error.message}`);
+    }
+  }
+  showOpened();
   updateButtons();
-});
+}
 
-$('stats-file').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  try {
-    const stats = S.readStats(JSON.parse(await file.text()));
+const LOAD = {
+  points(file, data) {
+    const doc = M.fromExport(data);
+    if (!doc.field) throw Error('it has no field corners: mark the field in the site first, then Export JSON');
+    lab.doc = doc;
+    fillPoints();
+  },
+  stats(file, data) {
+    const stats = S.readStats(data);
     lab.games = stats.games.filter(game => game.camera?.veo);
     lab.names = new Map(stats.games.flatMap(game => game.points.flatMap(point => (point.line ?? [])
       .map(player => [String(player.id), player.number ? `${player.number} ${player.name}` : player.name]))));
     $('game').innerHTML = lab.games.map((game, i) => `<option value="${i}">${escape([game.date, game.tournament, `${game.us ?? ''} vs ${game.opponent ?? ''}`].filter(Boolean).join(' · '))}</option>`).join('');
     $('game-pick').hidden = !lab.games.length;
-    say('files-state', `Stats: ${file.name} (names shown here only; nothing is saved)`);
     render();
-  } catch (error) {
-    say('files-state', `Couldn't read ${file.name}: ${error.message}`);
-  }
+  },
+  recording(file, data, handle) {
+    lab.rec = data;
+    lab.recHandle = handle ?? null;
+    prepare();
+  },
+  panorama(file) {
+    lab.panorama = file;
+    openStage();
+    render();
+  },
+};
+
+function showOpened() {
+  const names = {points: 'Points', stats: 'Stats (names shown here only)', recording: 'Recording', panorama: 'Panorama'};
+  const line = ORDER.filter(kind => opened[kind]).map(kind => `${names[kind]}: ${opened[kind]}`).join(' · ');
+  say('files-state', [line, ...problems].filter(Boolean).map(text => text[0].toUpperCase() + text.slice(1)).join('. '));
+}
+
+// the buttons: the browser's file picker (which gives a file the lab can remember) where it has one
+for (const kind of ORDER) {
+  const input = $(`${kind}-file`);
+  input.addEventListener('change', () => input.files[0] && openFiles([{file: input.files[0], handle: null}]));
+  input.closest('label').addEventListener('click', async event => {
+    if (!window.showOpenFilePicker) return;   // the plain file input instead
+    event.preventDefault();
+    try {
+      const [handle] = await window.showOpenFilePicker({id: `lab-${kind}`, types: kind === 'panorama'
+        ? [{description: 'Panorama video', accept: {'video/mp4': ['.mp4', '.m4v', '.mov']}}]
+        : [{description: 'JSON', accept: {'application/json': ['.json']}}]});
+      await openFiles([{file: await handle.getFile(), handle}]);
+    } catch (error) {
+      if (error.name !== 'AbortError') say('files-state', error.message);
+    }
+  });
+}
+
+// dropping files anywhere on the page
+document.addEventListener('dragover', event => {
+  if (![...event.dataTransfer.types].includes('Files')) return;
+  event.preventDefault();
+  document.body.classList.add('dropping');
+});
+document.addEventListener('dragleave', event => {
+  if (!event.relatedTarget) document.body.classList.remove('dropping');
+});
+document.addEventListener('drop', async event => {
+  event.preventDefault();
+  document.body.classList.remove('dropping');
+  const items = [...event.dataTransfer.items].filter(item => item.kind === 'file');
+  // ask for every item's handle and file before waiting on any (the drop's data goes when it's handled)
+  const handles = items.map(item => item.getAsFileSystemHandle?.().catch(() => null) ?? Promise.resolve(null));
+  const files = items.map(item => item.getAsFile());
+  const list = await Promise.all(files.map(async (file, i) => ({file, handle: await handles[i]})));
+  openFiles(list.filter(entry => entry.file));
 });
 
-$('recording-file').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  if (!file) return;
+// ---- remembering the files (IndexedDB: kind → file handle)
+
+function store(mode, work) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('player-detector-lab', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('handles');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('handles', mode);
+      const result = work(tx.objectStore('handles'));
+      tx.oncomplete = () => { db.close(); resolve(result?.result); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+function remember(kind, handle) {
+  if (handle?.kind === 'file') store('readwrite', s => s.put(handle, kind)).catch(() => {});
+}
+
+async function remembered() {
+  if (!window.indexedDB) return [];
   try {
-    const rec = JSON.parse(await file.text());
-    if (rec.kind !== KIND) throw Error('not a tracking recording');
-    lab.rec = rec;
-    prepare();
-    say('files-state', `Recording: ${file.name}, ${rec.looks.length} looks`);
-  } catch (error) {
-    say('files-state', `Couldn't read ${file.name}: ${error.message}`);
+    const keys = await store('readonly', s => s.getAllKeys());
+    const values = await store('readonly', s => s.getAll());
+    return keys.map((kind, i) => ({kind, handle: values[i]})).filter(entry => entry.handle?.getFile);
+  } catch {
+    return [];
   }
-  updateButtons();
+}
+
+/** Opens the remembered files: those the browser still allows at once, the rest on Reopen. */
+async function reopen(ask) {
+  const entries = await remembered();
+  const waiting = [];
+  const ready = [];
+  for (const entry of entries) {
+    let permission = await entry.handle.queryPermission?.({mode: 'read'}) ?? 'granted';
+    if (permission !== 'granted' && ask) permission = await entry.handle.requestPermission({mode: 'read'});
+    (permission === 'granted' ? ready : waiting).push(entry);
+  }
+  const list = [];
+  const gone = [];
+  for (const entry of ready) {
+    try {
+      list.push({file: await entry.handle.getFile(), handle: entry.handle});
+    } catch {
+      store('readwrite', s => s.delete(entry.kind)).catch(() => {});   // moved or deleted since
+      gone.push(`${entry.handle.name} isn't where it was any more`);
+    }
+  }
+  if (list.length) await openFiles(list);
+  if (gone.length) {
+    problems.push(...gone);
+    showOpened();
+  }
+  $('reopen').hidden = !waiting.length;
+  $('reopen').textContent = `Reopen ${waiting.map(entry => entry.handle.name).join(', ')}`;
+  $('forget').hidden = !entries.length;
+}
+
+$('reopen').addEventListener('click', () => reopen(true));
+$('forget').addEventListener('click', async () => {
+  await store('readwrite', s => s.clear()).catch(() => {});
+  $('reopen').hidden = $('forget').hidden = true;
+  say('files-state', 'Forgot the files: next time, open or drop them again.');
 });
+
+reopen(false);
 
 function fillPoints() {
   const points = lab.doc.points.slice().sort((a, b) => a.start_s - b.start_s);
@@ -150,6 +286,7 @@ async function record() {
   lab.recording = null;
   $('record').textContent = 'Record the point';
   if (!looks.length) return updateButtons();
+  lab.recHandle = null;
   lab.rec = {
     kind: KIND, version: 1, title: $('point').selectedOptions[0]?.textContent ?? '', fit, size, colors,
     point: {start_s: point.start_s, end_s: Number.isFinite(pointEnd(point)) ? pointEnd(point) : null},
@@ -177,14 +314,41 @@ function startFrom(point, looks, fit, colors) {
   return {players: frame.players.map(p => p.player_id), frames: [frame]};
 }
 
-$('save-recording').addEventListener('click', () => {
+$('save-recording').addEventListener('click', saveRecording);
+
+/** Saves the recording (with its marks): over the file it came from, else where the user picks, else a download. */
+async function saveRecording() {
   if (!lab.rec) return;
+  const text = JSON.stringify(lab.rec);
+  const name = `${(lab.rec.title || 'point').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase()}-tracking.json`;
+  try {
+    let handle = lab.recHandle;
+    if (handle && (await handle.requestPermission({mode: 'readwrite'})) !== 'granted') handle = null;
+    if (!handle && window.showSaveFilePicker) {
+      handle = await window.showSaveFilePicker({id: 'lab-recording', suggestedName: name,
+        types: [{description: 'Tracking recording', accept: {'application/json': ['.json']}}]});
+    }
+    if (handle) {
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      lab.recHandle = handle;
+      remember('recording', handle);
+      opened.recording = handle.name;
+      showOpened();
+      say('record-state', `Saved to ${handle.name}.`);
+      return;
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    say('record-state', `Couldn't save there (${error.message}): downloading it instead.`);
+  }
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(lab.rec)], {type: 'application/json'}));
-  link.download = `${(lab.rec.title || 'point').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase()}-tracking.json`;
+  link.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-});
+}
 
 // ---- running the tracker
 

@@ -22,7 +22,9 @@
     <label class="button">Points export… <input type="file" id="points-file" accept=".json,application/json" hidden></label>
     <label class="button">Stats (optional)… <input type="file" id="stats-file" accept=".json,application/json" hidden></label>
     <label class="button">Open recording… <input type="file" id="recording-file" accept=".json,application/json" hidden></label>
-    <span id="files-state" class="muted"></span>
+    <button id="reopen" class="primary" hidden>Reopen</button>
+    <button id="forget" hidden title="Stop remembering which files were opened here">Forget files</button>
+    <span id="files-state" class="muted">Or drop the files anywhere on the page.</span>
   </section>
 
   <section class="lab-record">

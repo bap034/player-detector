@@ -224,12 +224,17 @@ numbers) come next.
 
 ### The tracking lab
 
-`lab/` is a separate page for trying Follow on a point, not part of the site (nothing links to it). Serve
-the repo (`npm run serve`) and open http://localhost:8000/lab/. Open the panorama and the points export
+`lab/` is a separate page for trying Follow on a point, not part of the site (nothing links to it): at
+https://bap034.github.io/player-detector/lab/, or http://localhost:8000/lab/ with `npm run serve`. Open the
+files with the buttons or drop them anywhere on the page, several at once (each is told apart by what's in
+it). In Chrome and Edge the lab remembers which files they were (a reference to each, kept in the browser,
+not the file) and opens them again next time: at once, or with one click on **Reopen** when the browser
+asks again; **Forget files** stops that. Open the panorama and the points export
 (Export JSON from the site, after marking the field; the stats are optional, for the camera's lens and
 players' names), pick a point and **Record the point**: it runs the player finder four times a second through
 the point, as Follow does, and keeps what it found (where each person stood, their box, jersey colour), not
-the picture. **Save recording** keeps that as a file, so next time it opens in a moment, without the footage.
+the picture. **Save recording** keeps that as a file, so next time it opens in a moment, without the footage; in
+Chrome and Edge it saves over the recording it came from, marks and all, once it has one.
 
 Then the tracker runs over the recording again whenever something changes, in well under a second:
 
