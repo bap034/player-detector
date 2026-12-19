@@ -108,15 +108,25 @@ export function replay(rec, options = {}, {correct = true} = {}) {
 export const ON_FIELD = 7;
 
 /**
- * Where to start when no line was placed: the team's players at the first look, at most seven (a team's
- * line), those on the field before anyone past its lines, then the surest. Ids are prefix + 1, 2, …
+ * Where to start when no line was placed: the team's players at the first look, all at one end (a point
+ * starts with each team's seven on its own end), at most seven, those on the field before anyone past its
+ * lines, then the surest. The end is the one with more of the team; on a tie, the one whose people stand
+ * closer to its goal line. Ids are prefix + 1, 2, …
  */
 export function autoStart(rec, prefix = 'P') {
   const first = withTeams({...rec, looks: [rec.looks[0]]}).looks[0];
   const size = rec.size;
   const outside = p => size ? Math.max(0, -p.x, p.x - size.length, -p.y, p.y - size.width) : 0;
-  const ours = first.people.filter(p => p.team === 'us' && (p.box?.score ?? 1) >= P.TRACKING.sure)
-    .sort((a, b) => outside(a) - outside(b) || (b.box?.score ?? 1) - (a.box?.score ?? 1))
+  const team = first.people.filter(p => p.team === 'us' && (p.box?.score ?? 1) >= P.TRACKING.sure);
+  let ours = team;
+  if (size) {
+    const ends = [team.filter(p => p.x < size.length / 2), team.filter(p => p.x >= size.length / 2)];
+    const lineGap = (list, line) => list.reduce((sum, p) => sum + Math.abs(p.x - line), 0) / Math.max(1, list.length);
+    const pick = ends[0].length !== ends[1].length ? (ends[0].length > ends[1].length ? 0 : 1)
+      : lineGap(ends[0], size.endzone) <= lineGap(ends[1], size.length - size.endzone) ? 0 : 1;
+    ours = ends[pick];
+  }
+  ours = ours.sort((a, b) => outside(a) - outside(b) || (b.box?.score ?? 1) - (a.box?.score ?? 1))
     .slice(0, ON_FIELD);
   const frame = {time_s: rec.looks[0].t, players: ours.map((p, i) => ({player_id: `${prefix}${i + 1}`, u: p.u, v: p.v}))};
   return {players: frame.players.map(p => p.player_id), frames: [frame]};

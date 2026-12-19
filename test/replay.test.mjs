@@ -64,3 +64,14 @@ test('a point without a placed line starts from at most seven of the team, those
   assert.equal(back.following, 'us');
   assert.deepEqual(back.players, start.players);
 });
+
+test('the start takes the team from one end only: nobody starts a point at both ends', async () => {
+  const {autoStart} = await import('../lab/replay.js');
+  const white = [96, 0, 0];
+  const person = (x, y) => ({x, y, u: x * 10, v: y * 10, lens: 0, lab: white, box: {x: 0, y: 0, w: 1, h: 1, score: 0.9}});
+  // five on the right end's goal line, two (misread, or on the sideline) at the left end
+  const people = [person(90, 10), person(90, 15), person(90, 20), person(90, 25), person(90, 30), person(20, 15), person(20, 25)];
+  const rec = {colors: {us: '#f4f4f4', them: '#112454'}, size: {length: 110, width: 40, endzone: 20}, looks: [{t: 0, people}]};
+  const start = autoStart(rec);
+  assert.deepEqual(start.frames[0].players.map(p => p.u), [900, 900, 900, 900, 900]);
+});

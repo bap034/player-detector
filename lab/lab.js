@@ -110,6 +110,9 @@ const LOAD = {
     render();
   },
   recording(file, data, handle) {
+    // a start the lab picked itself, with no marks yet: pick it again, in case the picking has improved
+    const auto = data.frames?.length === 1 && data.players?.every(id => /^[PT]\d+$/.test(id));
+    if (auto) Object.assign(data, autoStart(data, data.following === 'them' ? 'T' : 'P'));
     lab.rec = data;
     lab.recHandle = handle ?? null;
     prepare();
