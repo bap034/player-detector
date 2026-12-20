@@ -258,3 +258,19 @@ test('edge: nobody further past the field lines than edge is matched', () => {
   const wide = P.createTracker([{id: 'A', x: 50, y: 0, t: 0}], {fit, edge: 3});
   assert.equal(P.trackStep(wide, 0.25, [off]).placed.has('A'), true);
 });
+
+test('a jersey is read over the last few looks: a moment in the sun doesn\'t change a player\'s team', () => {
+  const white = [80, 0, -5], navy = [18, 6, -28], sunlitNavy = [64, 2, -12];
+  const split = P.createTeamSplit('#f4f4f4', '#112454', {size: F.DEFAULT_FIELD});
+  const person = (lab, x) => ({lab, lens: 0, x, y: 20, box: {score: 0.9}});
+  // whites and navies about the field, long enough to learn the line
+  let t = 0;
+  for (; t < 3; t += 0.25) split.teams([person(white, 30), person(white, 40), person(white, 50), person(navy, 60), person(navy, 70), person(navy, 80)], t);
+  // the navy at 60 steps into the sun for one look: still theirs
+  const sunny = split.teams([person(white, 30), person(white, 40), person(white, 50), person(sunlitNavy, 60.3), person(navy, 70), person(navy, 80)], t);
+  assert.equal(sunny[3], 'them');
+  // the same colour, with nobody there a moment ago, is ours
+  const fresh = P.createTeamSplit('#f4f4f4', '#112454', {size: F.DEFAULT_FIELD});
+  for (let u = 0; u < 3; u += 0.25) fresh.teams([person(white, 30), person(white, 40), person(white, 50), person(navy, 60), person(navy, 70), person(navy, 80)], u);
+  assert.equal(fresh.teams([person(sunlitNavy, 95)], 3)[0], 'us');
+});

@@ -20,7 +20,7 @@ export function withTeams(rec) {
   const split = P.createTeamSplit(colors.us, colors.them, {size: rec.size});
   const looks = rec.looks.map(look => {
     const known = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab);
-    const teams = split.teams(known.map(([p]) => p));
+    const teams = split.teams(known.map(([p]) => p), look.t);
     const team = new Array(look.people.length).fill(null);
     known.forEach(([, i], k) => { team[i] = teams[k]; });
     return {...look, people: look.people.map((p, i) => ({...p, team: team[i]}))};
@@ -47,7 +47,23 @@ export function replay(rec, options = {}, {correct = true} = {}) {
   }
   const o = tracker.options;
   const tracks = new Map([...new Set([...(rec.players ?? []), ...tracker.tracks.keys()])].map(id => [id, []]));
-  const summary = {looks: 0, seen: 0, stops: 0, lost: 0, pairs: 0, jumps: 0, outside: 0, marks: {right: 0, wrong: 0, missing: 0}};
+  const summary = {looks: 0, seen: 0, stops: 0, lost: 0, pairs: 0, jumps: 0, outside: 0, flips: 0, marks: {right: 0, wrong: 0, missing: 0}};
+  // how steady the jersey reads are: a person on the field (the nearest within a yard a look before) read as
+  // the other team from one look to the next
+  let flipsSeen = 0, flipsOf = 0, before = null;
+  const onField = p => p.x >= 0 && p.x <= size.length && p.y >= 0 && p.y <= size.width;
+  for (const look of rec.looks) {
+    const here = look.people.filter(p => onField(p) && (p.team === 'us' || p.team === 'them'));
+    if (before) {
+      for (const p of here) {
+        let near = null, gap = 1;
+        for (const q of before) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < gap) { gap = d; near = q; } }
+        if (near) { flipsOf++; if (near.team !== p.team) flipsSeen++; }
+      }
+    }
+    before = here;
+  }
+  summary.flips = +(flipsSeen / Math.max(1, flipsOf)).toFixed(3);
   const events = [];
   const looks = [];
   const last = new Map();

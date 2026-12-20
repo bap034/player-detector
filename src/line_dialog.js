@@ -106,10 +106,7 @@ function place(id, at) {
   stopFollowing();
   const frame = here(true);
   s.doubts.delete(id);
-  // one player per spot: whoever stood here before is taken off it
-  for (const [other, spot] of frame.players) {
-    if (other !== id && Math.hypot(spot.u - at.u, spot.v - at.v) < 0.5) frame.players.delete(other);
-  }
+  // two players can share a spot: two standing together are often found as one box
   frame.players.set(id, {u: at.u, v: at.v, guess: false});
   changedHere(frame);
   s.selected = nextUnplaced(id);
@@ -342,7 +339,7 @@ async function find() {
     });
     // one split learned over the point, not one per look (which moves with the light and who's in view)
     if (s.colors.us && s.colors.them) s.teamSplit ??= P.createTeamSplit(s.colors.us, s.colors.them, {size: s.size});
-    const teams = s.teamSplit ? s.teamSplit.teams(people.map((person, index) => ({...person, lab: labs[index]}))) : labs.map(() => null);
+    const teams = s.teamSplit ? s.teamSplit.teams(people.map((person, index) => ({...person, lab: labs[index]})), key / 1000) : labs.map(() => null);
     people.forEach((person, index) => { person.team = teams[index]; });
     s.cache.set(key, people);
     s.people = people;

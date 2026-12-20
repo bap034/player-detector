@@ -668,7 +668,7 @@ function render() {
 
 function renderScore() {
   const rows = [['seen', 'share of looks on someone'], ['stops', 'stops to ask'], ['lost', 'lost'], ['pairs', 'who\'s who'],
-    ['jumps', 'jumps (faster than anyone runs)'], ['outside', 'player-looks 2 yd+ past the lines']];
+    ['jumps', 'jumps (faster than anyone runs)'], ['outside', 'player-looks 2 yd+ past the lines'], ['flips', 'jersey reads that flip team']];
   const value = (summary, key) => summary?.[key];
   const better = (key, a, b) => key === 'seen' ? a > b : a < b;
   let html = `<span class="head"></span><span class="head">now</span><span class="head">${lab.base ? 'defaults' : ''}</span>`;

@@ -143,30 +143,56 @@ export function splitTeams(labs, usHex, themHex, {offAxis = 30} = {}) {
  * its own line (the two halves of the panorama are lit differently), learned from the surer boxes on the
  * field; jerseys too near the line are left without a team (null) rather than guessed. Until a lens has
  * seen enough, a look is split on its own, as splitTeams does.
- * split.teams(people) with people [{lab, lens, x, y, box: {score}}] → [team] ('us', 'them', 'other', null).
+ *
+ * A jersey is also read over the last few looks, not just this one: a dark jersey caught in the sun, or a
+ * white one in shade, can read like the other team for a moment, and the same person nearby a moment ago
+ * (within reach, in the same lens) carries what they read like then (keep: the share kept each look).
+ * Looks more than a second apart, or going back in time, start afresh.
+ *
+ * split.teams(people, t) with people [{lab, lens, x, y, box: {score}}] → [team] ('us', 'them', 'other', null).
  */
-export function createTeamSplit(usHex, themHex, {size = null, unsure = 0.04, enough = 40, keep = 4000, sure = 0.3} = {}) {
+export function createTeamSplit(usHex, themHex, {size = null, unsure = 0.04, enough = 40, keep = 0.7, reach = 2,
+  speed = 10, samplesKept = 4000, sure = 0.3} = {}) {
   const samples = [[], []];
   const cuts = [null, null];
   const onField = p => !size || (p.x >= -1 && p.x <= size.length + 1 && p.y >= -1 && p.y <= size.width + 1);
+  let before = [], beforeT = null;
   return {
     cuts,
-    teams(people) {
-      if (!people.length) return [];
-      const split = splitTeams(people.map(p => p.lab), usHex, themHex);
+    teams(people, t = null) {
+      const split = people.length ? splitTeams(people.map(p => p.lab), usHex, themHex) : [];
       people.forEach((p, i) => {
         if (split[i].team === 'other' || !onField(p) || (p.box?.score ?? 1) < sure) return;
         const list = samples[p.lens ? 1 : 0];
         list.push(split[i].along);
-        if (list.length > keep) list.shift();
+        if (list.length > samplesKept) list.shift();
       });
       for (const lens of [0, 1]) cuts[lens] = samples[lens].length >= enough ? twoMeansCut(samples[lens]) : null;
+      // the same people a moment ago: nearest first, each once
+      const now = people.map((p, i) => ({p, along: split[i].along}));
+      const dt = t == null || beforeT == null ? null : t - beforeT;
+      if (dt != null && dt > 0 && dt <= 1) {
+        const pairs = [];
+        now.forEach((a, i) => before.forEach((b, j) => {
+          if (a.p.lens !== b.p.lens || a.p.x == null || b.p.x == null) return;
+          const d = Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y);
+          if (d <= reach + speed * dt) pairs.push([d, i, j]);
+        }));
+        pairs.sort((x, y) => x[0] - y[0]);
+        const usedNow = new Set(), usedBefore = new Set();
+        for (const [, i, j] of pairs) {
+          if (usedNow.has(i) || usedBefore.has(j)) continue;
+          usedNow.add(i); usedBefore.add(j);
+          now[i].along = keep * before[j].along + (1 - keep) * now[i].along;
+        }
+      }
+      if (t != null) { before = now; beforeT = t; }
       return people.map((p, i) => {
         if (split[i].team === 'other') return 'other';
         const cut = cuts[p.lens ? 1 : 0];
         if (cut == null) return split[i].team;
-        if (Math.abs(split[i].along - cut) < unsure) return null;
-        return split[i].along >= cut ? 'us' : 'them';
+        if (Math.abs(now[i].along - cut) < unsure) return null;
+        return now[i].along >= cut ? 'us' : 'them';
       });
     },
   };

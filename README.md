@@ -186,7 +186,10 @@ With the stats, the panorama and the field's corners in, each point's row under 
 - Each team is told apart by jersey colour, compared along the line between the two team colours, so a white
   jersey in shade still reads as white. Where the line between the teams falls is learned over the point,
   for each lens, rather than from one look at a time (a look of mostly one team, or one end in sun, would
-  put it somewhere else each time); a jersey too near it is left without a team. Your team's players are outlined in its colour; the others are grey.
+  put it somewhere else each time); a jersey too near it is left without a team. Each person is also read over
+  their last few looks, not just this one: a dark jersey caught in the sun, or a white one in shade, can read
+  like the other team for a moment (on the test game's point 1 this cut the reads that flip team from one
+  look to the next from 8% to 2%). Your team's players are outlined in its colour; the others are grey.
 - The point's line comes from the stats. Pick a player in the list (the first is picked for you), then click
   them in the picture: on their box, or where their feet are if no box found them. The next player is picked
   for you. A player you can't see can be left out. The map shows where everyone stands. Keys: `1`–`9` pick a
