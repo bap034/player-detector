@@ -102,11 +102,11 @@ const LOAD = {
   stats(file, data) {
     const stats = S.readStats(data);
     lab.games = stats.games.filter(game => game.camera?.veo);
-    lab.names = new Map(stats.games.flatMap(game => game.points.flatMap(point => (point.line ?? [])
+    lab.names = new Map(stats.games.flatMap(game => game.points.flatMap(point => [...(point.line ?? []), ...(point.opponentLine ?? [])]
       .map(player => [String(player.id), player.number ? `${player.number} ${player.name}` : player.name]))));
     $('game').innerHTML = lab.games.map((game, i) => `<option value="${i}">${escape([game.date, game.tournament, `${game.us ?? ''} vs ${game.opponent ?? ''}`].filter(Boolean).join(' · '))}</option>`).join('');
     $('game-pick').hidden = !lab.games.length;
-    if (lab.rec) showTeams();
+    if (lab.rec) { showTeams(); prepare(); }
     render();
   },
   recording(file, data, handle) {
@@ -404,6 +404,43 @@ async function saveRecording() {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+// ---- names from the stats
+
+/** The players of this recording's point in the stats (the team followed), or null. */
+function statsLine(rec) {
+  const game = lab.games[Number($('game').value)];
+  const start = rec?.point?.start_s;
+  if (!game || start == null) return null;
+  let statsPoint = null;
+  if (lab.doc) {
+    // paired as the site pairs them: all the points' starts against the stats' times
+    const starts = lab.doc.points.map(point => point.start_s).sort((a, b) => a - b);
+    const pair = S.pairPoints(starts, game.points).pairs.find(p => Math.abs(starts[p.marked] - start) < 0.01);
+    statsPoint = pair ? game.points[pair.stats] : null;
+  } else {
+    statsPoint = game.points.filter(point => point.stats_s != null)
+      .reduce((best, point) => !best || Math.abs(point.stats_s - start) < Math.abs(best.stats_s - start) ? point : best, null);
+  }
+  const line = rec.following === 'them' ? statsPoint?.opponentLine : statsPoint?.line;
+  return line?.length ? line : null;
+}
+
+/**
+ * A start the lab picked itself (P1…, T1…) takes the names of the point's line from the stats instead, in
+ * no particular order: who stands where at the start is for the user to mark.
+ */
+function nameFromStats() {
+  const rec = lab.rec;
+  if (!rec?.players?.every(id => /^[PT]\d+$/.test(id))) return;
+  const line = statsLine(rec);
+  if (!line) return;
+  const ids = new Map(rec.players.map((id, i) => [id, line[i] ? String(line[i].id) : id]));
+  rec.players = rec.players.map(id => ids.get(id));
+  for (const frame of rec.frames) frame.players = frame.players.map(p => ({...p, player_id: ids.get(p.player_id) ?? p.player_id}));
+  rec.picked = false;
+  rec.named = true;   // names given in no particular order: to be put right at the start
+}
+
 // ---- which team to follow
 
 function teamNames() {
@@ -431,6 +468,7 @@ $('team').addEventListener('change', () => {
 
 function prepare() {
   lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
+  nameFromStats();
   showTeams();
   lab.teamed = withTeams(lab.rec);
   lab.index = 0;
@@ -546,6 +584,7 @@ function mark(u, v) {
   // two players can be marked on one box: two standing together are often found as one
   frame.players = frame.players.filter(p => p.player_id !== lab.selected).concat({player_id: lab.selected, ...spot});
   lab.rec.picked = false;
+  if (frame === lab.rec.frames[0]) lab.rec.startChecked = true;
   lab.teamed.frames = lab.rec.frames;
   const ids = lab.rec.players;
   lab.selected = ids[(ids.indexOf(lab.selected) + 1) % ids.length];
@@ -686,6 +725,7 @@ function renderScore() {
 }
 
 function renderPlayers(entry) {
+  $('name-hint').hidden = !(lab.rec.named && !lab.rec.startChecked);
   const here = look();
   const marked = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   $('players').innerHTML = lab.rec.players.map(id => {

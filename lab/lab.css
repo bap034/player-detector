@@ -50,3 +50,4 @@ body.dropping::after { content: 'Drop the panorama, points export, stats or a re
   color: var(--text); font-size: 18px; pointer-events: none; z-index: 10; }
 .lab-warning { border: 1px solid #f0a050; color: #f0c090; background: #2a2116; border-radius: 6px; padding: 8px 12px; }
 .lab-warning a { color: #f0c090; }
+.lab-note { border: 1px solid #3d8bfd; background: #14223a; border-radius: 6px; padding: 6px 10px; font-size: 12px; margin: 0 0 6px; }
