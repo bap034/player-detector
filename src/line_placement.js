@@ -395,6 +395,7 @@ export const TRACKING = {
   doubt: 0.4,       // yards: two players whose swap would cost less than this more are reported
   close: 2,         // yards: and only when they were expected this close together
   askAgain: 3,      // seconds before the same pair is reported again
+  askOnSplit: 1,    // 1: two players who shared one box (or were put on one spot) and now have one each are reported (0: not)
 };
 
 function addTrack(state, {id, x, y, t, vx = 0, vy = 0}) {
@@ -408,6 +409,14 @@ export function placeTrack(state, {id, x, y, t}, from = null) {
   const speed = Math.hypot(vx, vy), max = state.options.maxSpeed;
   if (speed > max) { vx *= max / speed; vy *= max / speed; }
   addTrack(state, {id, x, y, t, vx, vy});
+}
+
+/**
+ * The user has put this player right: a new doubt about them is worth asking straight away, not only once
+ * askAgain has passed since the last (two standing as one, fixed by the user, who then move apart).
+ */
+export function answered(asked, id) {
+  for (const key of [...asked.keys()]) if (key.split(',').includes(id)) asked.delete(key);
 }
 
 /** Takes a player out of the tracker (the user took them off the picture). */
@@ -520,6 +529,29 @@ export function trackStep(state, t, people, {only = null} = {}) {
   }
   // could two have swapped? (only sure, separate boxes; each pair once in askAgain seconds)
   const pairs = [];
+  // two who shared a box last look and have one each now: which went which way is a guess
+  const sharing = new Set();
+  for (const a of expected) for (const b of expected) {
+    if (a.track.id >= b.track.id) continue;
+    const pa = placed.get(a.track.id), pb = placed.get(b.track.id);
+    if (pa && pb && pa.index === pb.index) sharing.add(a.track.id + '\n' + b.track.id);
+  }
+  if (o.askOnSplit) {
+    // and two put on one spot (by the user: two standing as one)
+    const twins = new Set(state.sharing ?? []);
+    for (const a of expected) for (const b of expected) {
+      if (a.track.id < b.track.id && Math.hypot(a.x - b.x, a.y - b.y) < 0.3) twins.add(a.track.id + '\n' + b.track.id);
+    }
+    for (const key of twins) {
+      const [a, b] = key.split('\n');
+      const pa = placed.get(a), pb = placed.get(b);
+      if (!pa || !pb || pa.index === pb.index) continue;
+      if (state.asked.get([a, b].sort().join()) > t - o.askAgain) continue;
+      state.asked.set([a, b].sort().join(), t);
+      pairs.push([a, b]);
+    }
+  }
+  state.sharing = sharing;
   const sure = expected.filter(want => { const at = placed.get(want.track.id); return at && !at.shared && !at.behind && !at.faint; });
   for (let a = 0; a < sure.length; a++) {
     for (let b = a + 1; b < sure.length; b++) {

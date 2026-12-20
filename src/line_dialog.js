@@ -106,6 +106,7 @@ function place(id, at) {
   stopFollowing();
   const frame = here(true);
   s.doubts.delete(id);
+  if (s.asked) P.answered(s.asked, id);
   // two players can share a spot: two standing together are often found as one box
   frame.players.set(id, {u: at.u, v: at.v, guess: false});
   changedHere(frame);

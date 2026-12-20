@@ -40,7 +40,7 @@ test('a recording replays: stops, marks, and players that left the field are cou
   assert.equal(summary.lost, 1);      // B, 2 s after last being seen
   assert.equal(summary.jumps, 0);
   assert.equal(summary.outside, 0);
-  assert.deepEqual(summary.marks, {right: 1, wrong: 0, missing: 0});
+  assert.deepEqual(summary.marks, {right: 1, wrong: 0, missing: 0, silent: 0});
   assert.equal(tracks.get('A').length, 16);
 });
 

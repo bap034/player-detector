@@ -517,6 +517,12 @@ const colorOf = id => COLORS[Math.max(0, lab.rec.players.indexOf(id)) % COLORS.l
 const nameOf = id => lab.names.get(String(id)) ?? String(id);
 const shortOf = id => (lab.names.get(String(id)) ?? String(id)).split(' ')[0];
 
+/** Too far past the field's lines for the tracker to use (the benches, the observers): drawn faded. */
+function ignored(person) {
+  const edge = lab.options.edge ?? P.TRACKING.edge, size = lab.rec.size;
+  return Math.max(-person.x, person.x - size.length, -person.y, person.y - size.width) > edge;
+}
+
 function drawOverlay(ctx, stage) {
   const here = look();
   if (!here || !lab.rec) return;
@@ -525,7 +531,8 @@ function drawOverlay(ctx, stage) {
     const b = person.box;
     const at = stage.toScreen(b.x, b.y);
     ctx.lineWidth = 1;
-    ctx.strokeStyle = person.team === 'us' ? 'rgba(255,255,255,0.8)' : person.team === 'them' ? 'rgba(90,120,220,0.8)' : 'rgba(255,170,60,0.8)';
+    ctx.strokeStyle = ignored(person) ? 'rgba(150,150,150,0.3)'
+      : person.team === 'us' ? 'rgba(255,255,255,0.8)' : person.team === 'them' ? 'rgba(90,120,220,0.8)' : 'rgba(255,170,60,0.8)';
     ctx.setLineDash(b.score < P.TRACKING.sure ? [2, 3] : []);
     ctx.strokeRect(at.x, at.y, b.w * stage.view.scale, b.h * stage.view.scale);
     ctx.setLineDash([]);
@@ -718,7 +725,7 @@ function renderScore() {
   }
   const m = lab.result?.summary.marks, mb = lab.base?.summary.marks;
   if (m && m.right + m.wrong + m.missing) {
-    const show = x => `${x.right} right, ${x.wrong} wrong, ${x.missing} unplaced`;
+    const show = x => `${x.right} right, ${x.wrong} wrong, ${x.missing} unplaced (${x.silent ?? 0} of those never asked about)`;
     html += `<span>marks</span><span>${show(m)}</span><span class="muted">${mb ? show(mb) : ''}</span>`;
   }
   $('score').innerHTML = html;
@@ -785,8 +792,8 @@ function renderMap(here) {
   let svg = fieldMapBase(size);
   here.people.forEach((person, index) => {
     const m = mapPoint(size, person);
-    const fill = person.team === 'us' ? '#ffffff' : person.team === 'them' ? '#5a78dc' : '#ffaa3c';
-    svg += `<circle data-person="${index}" cx="${m.x}" cy="${m.y}" r="${person.box.score < P.TRACKING.sure ? 0.8 : 1.3}" fill="${fill}" opacity="0.7" style="cursor:pointer"/>`;
+    const fill = ignored(person) ? '#969696' : person.team === 'us' ? '#ffffff' : person.team === 'them' ? '#5a78dc' : '#ffaa3c';
+    svg += `<circle data-person="${index}" cx="${m.x}" cy="${m.y}" r="${person.box.score < P.TRACKING.sure ? 0.8 : 1.3}" fill="${fill}" opacity="${ignored(person) ? 0.3 : 0.7}" style="cursor:pointer"/>`;
   });
   for (const [id, points] of lab.result?.tracks ?? []) {
     const trail = points.filter(p => p.t <= here.t + 1e-6 && p.t >= here.t - 4).map(p => mapPoint(size, p));

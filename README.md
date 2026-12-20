@@ -209,22 +209,22 @@ With the stats, the panorama and the field's corners in, each point's row under 
 
   It keeps a moment every half second (playback moves the names smoothly between them), and takes about a
   second per second of play on a computer with WebGPU. It **stops to ask** when it has lost someone for 2 s,
-  or isn't sure who's who: two players close together who could as well have swapped boxes (the same two
-  at most once every 3 s). Those players read **lost** or **check** in the list, in orange, and the first is
-  picked: click each where they are, then Follow again to carry on (with nothing changed, it carries on
-  where it was). Clicking a player, or Stop, stops it. Who's who in a tight pack can't be told from where
-  people stand alone: that's what it asks about.
-- You can also **step by hand** with `←` / `→` (or **−1 s / +1 s**; the time bar jumps further). At each
-  new moment every player is carried on to whoever is found nearest where they were heading (from their
-  last one or two moments, at up to 10 yd a second), never to the other team. The matching is made for
-  everyone at once, so two players side by side aren't swapped by picking each one's nearest. A carried
-  player is a guess: their tag is dashed with a `?` until you accept it. Click them to accept one, or pick
-  the right player and click the box (whoever had it comes off); `Enter` accepts every guess at this
-  moment. A player nobody is near enough to reads **not found**: click them where they are. Changing a
-  moment makes the guesses after it stale, and they're carried on again when you step back to them.
-  Carrying reaches 3 s at most, so step a second at a time.
-- **Save** keeps every moment worked on: where each player's feet were and the stats' id for them, with the
-  guesses marked. The button then reads `7 of 7 placed, 9 s` (players at the first moment, seconds followed).
+  or isn't sure who's who: two players close together who could as well have swapped boxes (the same two at
+  most once every 3 s, but straight away again once you've put one of them right), or two who shared one box,
+  or were put on one spot, and now have one each. Those players read **lost** or **check** in the list, in
+  orange, and the first is picked: click each where they are, then Follow again to carry on (with nothing
+  changed, it carries on where it was). Clicking a player, or Stop, stops it. Who's who in a tight pack can't
+  be told from where people stand alone: that's what it asks about. - You can also **step by hand** with `←` /
+  `→` (or **−1 s / +1 s**; the time bar jumps further). At each new moment every player is carried on to
+  whoever is found nearest where they were heading (from their last one or two moments, at up to 10 yd a
+  second), never to the other team. The matching is made for everyone at once, so two players side by side
+  aren't swapped by picking each one's nearest. A carried player is a guess: their tag is dashed with a `?`
+  until you accept it. Click them to accept one, or pick the right player and click the box (whoever had it
+  comes off); `Enter` accepts every guess at this moment. A player nobody is near enough to reads **not
+  found**: click them where they are. Changing a moment makes the guesses after it stale, and they're carried
+  on again when you step back to them. Carrying reaches 3 s at most, so step a second at a time. - **Save**
+  keeps every moment worked on: where each player's feet were and the stats' id for them, with the guesses
+  marked. The button then reads `7 of 7 placed, 9 s` (players at the first moment, seconds followed).
 
 Telling who's who is by hand at the pull for now: suggestions (who's who from the last point, jersey
 numbers) come next.
@@ -262,8 +262,13 @@ Then the tracker runs over the recording again whenever something changes, in we
   matched, to try keeping the sideline out), from `TRACKING` in `src/line_placement.js`, with the score beside the
   defaults' so a change shows at once whether it's better; **Copy changed** copies them.
 
-`npm run replay -- recording.json [--log] [--score-only] [--set name=value]` does the same from the command
-line (`scripts/replay.mjs`, over `lab/replay.js`).
+The marks' score counts, at each mark, the players it had right, on someone else, or nowhere, and of those
+wrong how many it never stopped to ask about since the mark before: those are the mistakes nobody would
+catch.
+
+`npm run replay -- recording.json [--log] [--score-only] [--until seconds] [--set name=value]` does the same
+from the command line (`scripts/replay.mjs`, over `lab/replay.js`); `--until` stops at that time in the
+video, for a point really scored before its marked end.
 
 ### Watching the panorama
 

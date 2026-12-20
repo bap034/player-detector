@@ -274,3 +274,26 @@ test('a jersey is read over the last few looks: a moment in the sun doesn\'t cha
   for (let u = 0; u < 3; u += 0.25) fresh.teams([person(white, 30), person(white, 40), person(white, 50), person(navy, 60), person(navy, 70), person(navy, 80)], u);
   assert.equal(fresh.teams([person(sunlitNavy, 95)], 3)[0], 'us');
 });
+
+test('two who shared one box and then have one each are asked about: which went which way is a guess', () => {
+  const person = (x, y, score = 0.9) => ({x, y, team: 'us', box: {score}});
+  const run = askOnSplit => {
+    const tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}, {id: 'B', x: 10.5, y: 10, t: 0}], {askOnSplit});
+    const together = P.trackStep(tracker, 0.25, [person(10.2, 10)]);
+    assert.equal(together.placed.get('B').shared, true);
+    assert.deepEqual(together.pairs, []);
+    // the box splits; one half is only a faint box, which the plain who's-who check leaves alone
+    return P.trackStep(tracker, 0.5, [person(10.2, 10), person(11.2, 10, 0.2)]).pairs;
+  };
+  assert.deepEqual(run(1), [['A', 'B']]);
+  assert.deepEqual(run(0), []);
+});
+
+test('once the user puts a player right, a new doubt about them is asked straight away', () => {
+  const person = (x, y) => ({x, y, team: 'us', box: {score: 0.9}});
+  const tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}, {id: 'B', x: 11, y: 10, t: 0}]);
+  assert.deepEqual(P.trackStep(tracker, 0.25, [person(10.45, 10), person(10.55, 10)]).pairs, [['A', 'B']]);
+  assert.deepEqual(P.trackStep(tracker, 0.5, [person(10.45, 10), person(10.55, 10)]).pairs, []);
+  P.answered(tracker.asked, 'A');
+  assert.deepEqual(P.trackStep(tracker, 0.75, [person(10.45, 10), person(10.55, 10)]).pairs, [['A', 'B']]);
+});

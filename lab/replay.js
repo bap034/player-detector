@@ -47,7 +47,7 @@ export function replay(rec, options = {}, {correct = true} = {}) {
   }
   const o = tracker.options;
   const tracks = new Map([...new Set([...(rec.players ?? []), ...tracker.tracks.keys()])].map(id => [id, []]));
-  const summary = {looks: 0, seen: 0, stops: 0, lost: 0, pairs: 0, jumps: 0, outside: 0, flips: 0, marks: {right: 0, wrong: 0, missing: 0}};
+  const summary = {looks: 0, seen: 0, stops: 0, lost: 0, pairs: 0, jumps: 0, outside: 0, flips: 0, marks: {right: 0, wrong: 0, missing: 0, silent: 0}};
   // how steady the jersey reads are: a person on the field (the nearest within a yard a look before) read as
   // the other team from one look to the next
   let flipsSeen = 0, flipsOf = 0, before = null;
@@ -68,6 +68,10 @@ export function replay(rec, options = {}, {correct = true} = {}) {
   const looks = [];
   const last = new Map();
   let wanted = 0, placedCount = 0;
+  // when each player was last asked about (a stop naming them), and when the last mark was: a player found
+  // wrong at a mark who wasn't asked about since the last one went wrong silently
+  const askedAt = new Map();
+  let markedAt = first.time_s;
   for (const look of rec.looks) {
     if (look.t <= first.time_s + 1e-6) continue;
     const {placed, lost, pairs} = P.trackStep(tracker, look.t, look.people);
@@ -97,6 +101,7 @@ export function replay(rec, options = {}, {correct = true} = {}) {
       summary.stops++;
       summary.lost += lost.length;
       summary.pairs += pairs.length;
+      for (const id of [...lost, ...pairs.flat()]) askedAt.set(id, look.t);
       if (lost.length) events.push({t: look.t, kind: 'lost', ids: lost, text: `stop: lost ${lost.join(', ')}`});
       for (const pair of pairs) events.push({t: look.t, kind: 'pair', ids: pair, text: `stop: who's who ${pair.join(' / ')}`});
     }
@@ -109,12 +114,15 @@ export function replay(rec, options = {}, {correct = true} = {}) {
       const person = mine && look.people[mine.index];
       const verdict = !person ? 'missing' : Math.hypot(person.x - at.x, person.y - at.y) <= 1.5 ? 'right' : 'wrong';
       summary.marks[verdict]++;
+      if (verdict !== 'right' && !(askedAt.get(player.player_id) > markedAt)) summary.marks.silent++;
       if (verdict !== 'right') events.push({t: look.t, kind: 'mark', ids: [player.player_id], text: `mark: ${player.player_id} was ${verdict === 'wrong' ? 'on someone else' : 'not placed'}`});
       if (correct || !tracker.tracks.has(player.player_id)) {   // a player first placed here starts here either way
         P.placeTrack(tracker, {id: player.player_id, x: at.x, y: at.y, t: look.t});
+        P.answered(tracker.asked, player.player_id);
         last.set(player.player_id, {x: at.x, y: at.y, t: look.t});
       }
     }
+    if (mark) markedAt = look.t;
   }
   summary.seen = +(placedCount / Math.max(1, wanted)).toFixed(3);
   return {summary, looks, tracks, events};
