@@ -157,12 +157,32 @@ test('the tracker tries less sure boxes, shares a box between players together, 
   assert.equal(r.placed.get('A').index, 0);
   assert.equal(r.placed.get('B').index, 0);
   assert.ok(r.placed.get('A').shared || r.placed.get('B').shared);
-  // the other team's box only when ours is nowhere: they're hidden behind the player marking them
+  // never on the other team's box (by default): carried on unseen instead
   tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}]);
   r = P.trackStep(tracker, 0.25, [person(10.2, 10, {team: 'them'}), person(11, 10)]);
   assert.equal(r.placed.get('A').index, 1);
   r = P.trackStep(tracker, 0.5, [person(10.9, 10, {team: 'them'})]);
+  assert.equal(r.placed.has('A'), false);
+  // with behindFor, briefly on the player marking them, and that isn't counted as seen
+  tracker = P.createTracker([{id: 'A', x: 10, y: 10, t: 0}], {behindFor: 1});
+  P.trackStep(tracker, 0.25, [person(10.5, 10)]);
+  r = P.trackStep(tracker, 0.5, [person(10.9, 10, {team: 'them'})]);
   assert.equal(r.placed.get('A').behind, true);
+  assert.equal(tracker.tracks.get('A').seen, 0.25);
+  for (const t of [0.75, 1, 1.25, 1.5]) r = P.trackStep(tracker, t, [person(10.9, 10, {team: 'them'})]);
+  assert.equal(r.placed.has('A'), false);   // a second on: no longer
+});
+
+test('the team split is learned over the point: a look of mostly one team, or in shade, is read the same', () => {
+  const white = [92, 0, 0], shadeWhite = [60, 1, -6], navy = [18, 6, -28];
+  const split = P.createTeamSplit('#f4f4f4', '#112454', {size: F.DEFAULT_FIELD});
+  const person = (lab, x = 50) => ({lab, lens: 0, x, y: 20, box: {score: 0.9}});
+  // a few looks of both teams, in sun and in shade
+  for (let k = 0; k < 8; k++) split.teams([person(white), person(shadeWhite), person(white), person(navy), person(navy), person(navy)]);
+  // then a look of only white jerseys in shade: still ours (a look on its own would split them in two)
+  const alone = split.teams([person(shadeWhite), person([66, 1, -5]), person([56, 1, -7]), person(shadeWhite)]);
+  assert.deepEqual(alone, ['us', 'us', 'us', 'us']);
+  assert.deepEqual(split.teams([person(navy)]), ['them']);
 });
 
 test('the tracker says when two players close together could as well have swapped, once in a while', () => {

@@ -184,7 +184,9 @@ With the stats, the panorama and the field's corners in, each point's row under 
   around it are searched, and people whose feet fall off the field are left out, using the camera from the
   field's corners. The two lenses' halves overlap at midfield, so someone seen in both counts once.
 - Each team is told apart by jersey colour, compared along the line between the two team colours, so a white
-  jersey in shade still reads as white. Your team's players are outlined in its colour; the others are grey.
+  jersey in shade still reads as white. Where the line between the teams falls is learned over the point,
+  for each lens, rather than from one look at a time (a look of mostly one team, or one end in sun, would
+  put it somewhere else each time); a jersey too near it is left without a team. Your team's players are outlined in its colour; the others are grey.
 - The point's line comes from the stats. Pick a player in the list (the first is picked for you), then click
   them in the picture: on their box, or where their feet are if no box found them. The next player is picked
   for you. A player you can't see can be left out. The map shows where everyone stands. Keys: `1`–`9` pick a
@@ -195,10 +197,12 @@ With the stats, the panorama and the field's corners in, each point's row under 
   - each player goes to the nearest box where they're expected, compared in the picture rather than on the
     field (a few pixels on the far side is a yard or more of depth), for everyone at once;
   - a player with no sure box gets a less sure one close by; two players standing together can share one
-    box; one hidden behind the player marking them takes that player's box, as a last resort;
+    box; a player is never put on the other team's box: one hidden behind the player marking them carries
+    on unseen until they come out;
   - a player not seen keeps going along their path, and is picked up again near it, for up to 4 s;
   - nobody is matched further from where they were last seen than anyone could run (10 yd a second, plus
-    3 yd for where the feet are read to be), so a player can't jump to the sideline or an observer.
+    3 yd for where the feet are read to be), so a player can't jump to the sideline or an observer, nor onto
+    anyone more than 1.5 yd past the field's lines (the benches, the observers).
 
   It keeps a moment every half second (playback moves the names smoothly between them), and takes about a
   second per second of play on a computer with WebGPU. It **stops to ask** when it has lost someone for 2 s,

@@ -16,15 +16,14 @@ export function withTeams(rec) {
   if (!rec.colors?.us || !rec.colors?.them) return rec;
   // following the other team: their colour is the one to follow ('us' to the tracker)
   const colors = rec.following === 'them' ? {us: rec.colors.them, them: rec.colors.us} : rec.colors;
+  // as Follow does: one split learned over the point as it goes, look by look
+  const split = P.createTeamSplit(colors.us, colors.them, {size: rec.size});
   const looks = rec.looks.map(look => {
-    const sure = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab && (p.box?.score ?? 1) >= P.TRACKING.sure);
-    const all = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab);
-    const teams = new Array(look.people.length).fill(null);
-    // sure boxes are split among themselves (as the app does); the rest along with everyone
-    const split = list => P.splitTeams(list.map(([p]) => p.lab), colors.us, colors.them);
-    split(all).forEach((team, k) => { teams[all[k][1]] = team.team; });
-    split(sure).forEach((team, k) => { teams[sure[k][1]] = team.team; });
-    return {...look, people: look.people.map((p, i) => ({...p, team: teams[i] ?? p.team ?? null}))};
+    const known = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab);
+    const teams = split.teams(known.map(([p]) => p));
+    const team = new Array(look.people.length).fill(null);
+    known.forEach(([, i], k) => { team[i] = teams[k]; });
+    return {...look, people: look.people.map((p, i) => ({...p, team: team[i]}))};
   });
   return {...rec, looks};
 }

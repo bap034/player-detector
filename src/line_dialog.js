@@ -340,8 +340,10 @@ async function find() {
       const r = P.torsoRect(person.box);
       return P.medianLab(ctx.getImageData(r.x * k, r.y * k, Math.max(1, r.w * k), Math.max(1, r.h * k)).data);
     });
-    const teams = s.colors.us && s.colors.them ? P.splitTeams(labs, s.colors.us, s.colors.them) : labs.map(() => ({team: null}));
-    people.forEach((person, index) => { person.team = teams[index].team; });
+    // one split learned over the point, not one per look (which moves with the light and who's in view)
+    if (s.colors.us && s.colors.them) s.teamSplit ??= P.createTeamSplit(s.colors.us, s.colors.them, {size: s.size});
+    const teams = s.teamSplit ? s.teamSplit.teams(people.map((person, index) => ({...person, lab: labs[index]}))) : labs.map(() => null);
+    people.forEach((person, index) => { person.team = teams[index]; });
     s.cache.set(key, people);
     s.people = people;
     if (!s.following) carry();

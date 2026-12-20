@@ -136,6 +136,57 @@ export function splitTeams(labs, usHex, themHex, {offAxis = 30} = {}) {
   return placed.map(p => ({team: p.off > offAxis ? 'other' : p.along >= cut ? 'us' : 'them', along: p.along}));
 }
 
+/**
+ * Splits jerseys into teams from everything seen so far in a point, not one look at a time: one look can
+ * hold mostly one team, or the sun can light one end, and a split of a single look then puts its own line
+ * somewhere else each time (a white jersey read as theirs in one look, ours in the next). Each lens keeps
+ * its own line (the two halves of the panorama are lit differently), learned from the surer boxes on the
+ * field; jerseys too near the line are left without a team (null) rather than guessed. Until a lens has
+ * seen enough, a look is split on its own, as splitTeams does.
+ * split.teams(people) with people [{lab, lens, x, y, box: {score}}] → [team] ('us', 'them', 'other', null).
+ */
+export function createTeamSplit(usHex, themHex, {size = null, unsure = 0.04, enough = 40, keep = 4000, sure = 0.3} = {}) {
+  const samples = [[], []];
+  const cuts = [null, null];
+  const onField = p => !size || (p.x >= -1 && p.x <= size.length + 1 && p.y >= -1 && p.y <= size.width + 1);
+  return {
+    cuts,
+    teams(people) {
+      if (!people.length) return [];
+      const split = splitTeams(people.map(p => p.lab), usHex, themHex);
+      people.forEach((p, i) => {
+        if (split[i].team === 'other' || !onField(p) || (p.box?.score ?? 1) < sure) return;
+        const list = samples[p.lens ? 1 : 0];
+        list.push(split[i].along);
+        if (list.length > keep) list.shift();
+      });
+      for (const lens of [0, 1]) cuts[lens] = samples[lens].length >= enough ? twoMeansCut(samples[lens]) : null;
+      return people.map((p, i) => {
+        if (split[i].team === 'other') return 'other';
+        const cut = cuts[p.lens ? 1 : 0];
+        if (cut == null) return split[i].team;
+        if (Math.abs(split[i].along - cut) < unsure) return null;
+        return split[i].along >= cut ? 'us' : 'them';
+      });
+    },
+  };
+}
+
+/** The middle between two groups of values (1-D k-means from the extremes); 0.5 if they aren't two groups. */
+function twoMeansCut(values) {
+  let low = Math.min(...values), high = Math.max(...values);
+  for (let round = 0; round < 30; round++) {
+    const cut = (low + high) / 2;
+    let lowSum = 0, lowN = 0, highSum = 0, highN = 0;
+    for (const v of values) { if (v < cut) { lowSum += v; lowN++; } else { highSum += v; highN++; } }
+    if (!lowN || !highN) break;
+    const nextLow = lowSum / lowN, nextHigh = highSum / highN;
+    if (nextLow === low && nextHigh === high) break;
+    low = nextLow; high = nextHigh;
+  }
+  return high - low >= 0.12 ? (low + high) / 2 : 0.5;
+}
+
 /** The person whose box holds a click (the smallest, if boxes overlap), or null. */
 export function personAt(people, u, v, pad = 3) {
   let best = null;
@@ -303,7 +354,8 @@ export const TRACKING = {
   maxReach: 8,      // yards: the most it grows to
   maxSpeed: 10,     // yards a second: nobody is matched further from where they were last seen than this allows
   noise: 3,         // yards: on top of that, for where the feet are read to be
-  edge: 3,          // yards past the field's lines a player can still be matched (on the line: 0)
+  edge: 1.5,        // yards past the field's lines a player can still be matched (on the line: 0)
+  behindFor: 0,     // seconds a player hidden behind their marker may be put on the marker's box (0: never)
   smooth: 0.7,      // how far a match moves a player from where expected to where seen (1: all the way)
   steer: 0.35,      // how much of what's left changes their speed
   fade: 0.85,       // a player not seen keeps this much of their speed each look
@@ -397,8 +449,11 @@ export function trackStep(state, t, people, {only = null} = {}) {
     }
     if (best) placed.set(want.track.id, {index: best.index, faint: false, shared: true});
   }
-  // 4: hidden behind the player marking them: that player's box, close in
-  take(match(waiting(), o.faintSlack, person => !ours(person) && score(person) >= o.sure), {behind: true});
+  // 4: hidden behind the player marking them: that player's box, close in, for at most behindFor seconds
+  // since last seen in their own colour (it isn't seeing them, so it doesn't count as seen: after that they
+  // carry on unseen, and are asked about once lost, rather than following an opponent about)
+  take(match(waiting().filter(want => want.unseen < o.behindFor), o.faintSlack,
+    person => !ours(person) && score(person) >= o.sure), {behind: true});
   // move everyone on
   for (const want of expected) {
     const track = want.track;
@@ -415,10 +470,12 @@ export function trackStep(state, t, people, {only = null} = {}) {
         const speed = Math.hypot(track.vx, track.vy);
         if (speed > o.maxSpeed) { track.vx *= o.maxSpeed / speed; track.vy *= o.maxSpeed / speed; }
       }
-      track.seen = t;
-      track.seenX = person.x;
-      track.seenY = person.y;
-      track.lostSaid = false;
+      if (!at.behind) {
+        track.seen = t;
+        track.seenX = person.x;
+        track.seenY = person.y;
+        track.lostSaid = false;
+      }
     } else {
       track.x = want.x;
       track.y = want.y;
