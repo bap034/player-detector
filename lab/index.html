@@ -6,34 +6,34 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612201758">
-<link rel="stylesheet" href="lab.css?v=202612201758">
+<link rel="stylesheet" href="../src/style.css?v=202612202109">
+<link rel="stylesheet" href="lab.css?v=202612202109">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612201758",
-    "../src/clips.js": "../src/clips.js?v=202612201758",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612201758",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612201758",
-    "../src/detection.js": "../src/detection.js?v=202612201758",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612201758",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612201758",
-    "../src/game_view.js": "../src/game_view.js?v=202612201758",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612201758",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612201758",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612201758",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612201758",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612201758",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612201758",
-    "../src/points_model.js": "../src/points_model.js?v=202612201758",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612201758",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612201758",
-    "../src/scanner.js": "../src/scanner.js?v=202612201758",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612201758",
-    "../src/zip.js": "../src/zip.js?v=202612201758",
-    "./replay.js": "./replay.js?v=202612201758"
+    "../src/app.js": "../src/app.js?v=202612202109",
+    "../src/clips.js": "../src/clips.js?v=202612202109",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612202109",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612202109",
+    "../src/detection.js": "../src/detection.js?v=202612202109",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612202109",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612202109",
+    "../src/game_view.js": "../src/game_view.js?v=202612202109",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612202109",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612202109",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612202109",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612202109",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612202109",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612202109",
+    "../src/points_model.js": "../src/points_model.js?v=202612202109",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612202109",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612202109",
+    "../src/scanner.js": "../src/scanner.js?v=202612202109",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612202109",
+    "../src/zip.js": "../src/zip.js?v=202612202109",
+    "./replay.js": "./replay.js?v=202612202109"
   }
 }</script>
-<script type="module" src="lab.js?v=202612201758"></script>
+<script type="module" src="lab.js?v=202612202109"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -93,8 +93,8 @@
       <h2><span class="n">3</span> Check the tracking</h2>
       <p class="muted">Play it (space) or step through it (← →, ⇧ for a second at a time). Each tag shows who the tracker
         thinks that person is; faded grey boxes are too far past the lines for the tracker to use (the setting
-        <code>edge</code>). Where it's wrong, pick the player in the list (or press 1–9) and click where they really
-        are, in the picture or on the map: that marks it, and the score counts it. The events list every stop and every
+        <code>edge</code>). Where it's wrong, click the person, in the picture or on the map, and pick who it really is
+        from the list that pops up (or press 1–9): that marks it, and the score counts it. The events list every stop and every
         impossible jump; click one to go there. Change a setting and the whole point reruns at once, scored against the
         defaults.</p>
       <p id="review-wait" class="muted">Waiting for a recording (step 2, or open one in step 1).</p>
@@ -120,9 +120,9 @@
       <h2>Score</h2>
       <div id="score"></div>
       <label class="muted"><input type="checkbox" id="correct" checked> Marks put players right (as fixes after a stop do); off: they only score</label>
-      <h2>Players <span class="muted">pick one, then click them in the picture or on the map to mark where they really are; two standing as one can share a box</span></h2>
+      <h2>Players <span class="muted">click someone in the picture or on the map and pick their name; two standing as one can share a box</span></h2>
       <p id="name-hint" class="lab-note" hidden>The names come from the stats, in no particular order at the start. Go to
-        the first look and, for each name, pick it and click that player where they stand.</p>
+        the first look and click each player where they stand, picking their name.</p>
       <ol id="players" class="pick-list"></ol>
       <h2>Events</h2>
       <ol id="events"></ol>
@@ -131,5 +131,6 @@
     </aside>
   </div>
 </main>
+<div id="who" class="who-pop" role="menu" aria-label="Who is this?" hidden></div>
 </body>
 </html>

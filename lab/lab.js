@@ -504,7 +504,10 @@ function openStage() {
     stage: $('stage'), canvas: $('canvas'), file: lab.panorama,
     at_s: () => look()?.t ?? lab.doc?.points[0]?.start_s ?? 0,
     overlay: drawOverlay,
-    onClick: ({u, v}) => mark(u, v),
+    onClick: ({u, v}) => {
+      const at = lab.stage.toScreen(u, v), rect = $('canvas').getBoundingClientRect();
+      askWho(u, v, rect.left + at.x, rect.top + at.y);
+    },
   });
   requestAnimationFrame(() => lab.stage.fitView());
 }
@@ -577,9 +580,9 @@ function tag(ctx, at, text, color, hollow) {
 
 // ---- marking where players really are
 
-function mark(u, v) {
+function mark(u, v, id = lab.selected) {
   const here = look();
-  if (!here || !lab.selected) return;
+  if (!here || id == null) return;
   const person = P.personAt(here.people, u, v);
   const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v)};
   let frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
@@ -589,20 +592,104 @@ function mark(u, v) {
     lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
   }
   // two players can be marked on one box: two standing together are often found as one
-  frame.players = frame.players.filter(p => p.player_id !== lab.selected).concat({player_id: lab.selected, ...spot});
+  frame.players = frame.players.filter(p => p.player_id !== id).concat({player_id: id, ...spot});
   lab.rec.picked = false;
   if (frame === lab.rec.frames[0]) lab.rec.startChecked = true;
   lab.teamed.frames = lab.rec.frames;
-  const ids = lab.rec.players;
-  lab.selected = ids[(ids.indexOf(lab.selected) + 1) % ids.length];
+  // the next one to suggest: the first not marked here yet
+  const done = new Set(frame.players.map(p => p.player_id));
+  lab.selected = lab.rec.players.find(p => !done.has(p)) ?? id;
   rerun();
 }
 
 $('map').addEventListener('click', event => {
   const dot = event.target.closest('[data-person]');
   const person = dot && look()?.people[Number(dot.dataset.person)];
-  if (person) mark(person.u, person.v);
+  if (person) askWho(person.u, person.v, event.clientX, event.clientY);
 });
+
+// ---- the "who is this?" popup: click someone (in the picture or on the map) and pick their name right there.
+// The list keeps the side panel's order (so 1–9 are the same); the tracker's guess and anyone already marked
+// on this person are shown. Picking a name marked here already takes that mark off.
+
+const who = {u: 0, v: 0, ids: [], at: 0};
+
+function askWho(u, v, x, y) {
+  const here = look();
+  if (!here || !lab.rec) return;
+  if (lab.playing) togglePlay();
+  const people = here.people;
+  const person = P.personAt(people, u, v);
+  const index = person ? people.indexOf(person) : -1;
+  const entry = resultAt(here.t);
+  const guess = new Set([...(entry?.placed ?? [])].filter(([, at]) => at.index === index).map(([id]) => id));
+  const frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v)};
+  const markedHere = new Set((frame?.players ?? []).filter(p => Math.hypot(p.u - spot.u, p.v - spot.v) < 1).map(p => p.player_id));
+  const markedElse = new Set((frame?.players ?? []).map(p => p.player_id).filter(id => !markedHere.has(id)));
+  Object.assign(who, {u, v, ids: lab.rec.players});
+  const first = [...guess][0];
+  who.at = Math.max(0, who.ids.indexOf(guess.size && !markedHere.has(first) ? first : lab.selected));
+  const pop = $('who');
+  pop.innerHTML = `<div class="who-head">Who is this?${person ? '' : ' <span class="muted">(no box here)</span>'}</div>` +
+    who.ids.map((id, i) => {
+      const notes = [markedHere.has(id) ? 'marked here · pick to undo' : '', guess.has(id) ? 'tracker' : '',
+        markedElse.has(id) ? 'marked elsewhere' : ''].filter(Boolean).join(' · ');
+      return `<button type="button" data-i="${i}" class="${markedHere.has(id) ? 'here' : ''}">` +
+        `<span class="key">${i < 9 ? i + 1 : ''}</span><span class="dot" style="background:${colorOf(id)}"></span>` +
+        `<span class="name">${escape(nameOf(id))}</span><span class="note">${notes}</span></button>`;
+    }).join('');
+  pop.hidden = false;
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x + 12))}px`;
+  pop.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, y - 20))}px`;
+  pop.dataset.undo = [...markedHere].join('\n');
+  focusWho();
+}
+
+function focusWho() {
+  const buttons = $('who').querySelectorAll('button');
+  buttons.forEach((b, i) => b.classList.toggle('active', i === who.at));
+  buttons[who.at]?.focus({preventScroll: true});
+}
+
+function closeWho() {
+  if ($('who').hidden) return;
+  $('who').hidden = true;
+  $('stage').focus({preventScroll: true});
+}
+
+function pickWho(i) {
+  const id = who.ids[i];
+  if (id == null) return;
+  const undo = $('who').dataset.undo.split('\n');
+  closeWho();
+  if (undo.includes(String(id))) return unmark(id);
+  mark(who.u, who.v, id);
+}
+
+$('who').addEventListener('click', event => {
+  const button = event.target.closest('[data-i]');
+  if (button) pickWho(Number(button.dataset.i));
+});
+
+$('who').addEventListener('keydown', event => {
+  event.stopPropagation();
+  if (event.key === 'Escape') closeWho();
+  else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    who.at = (who.at + (event.key === 'ArrowDown' ? 1 : -1) + who.ids.length) % who.ids.length;
+    focusWho();
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    pickWho(who.at);
+  } else if (/^[1-9]$/.test(event.key)) pickWho(Number(event.key) - 1);
+});
+
+// a click anywhere else closes it (a click on the picture or the map then opens it again there)
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest?.('#who')) closeWho();
+}, true);
 
 function unmark(id) {
   const here = look();
@@ -618,6 +705,7 @@ function unmark(id) {
 // ---- moving through the looks
 
 function goTo(index) {
+  closeWho();
   if (!lab.teamed) return;
   lab.index = Math.max(0, Math.min(lab.teamed.looks.length - 1, index));
   lab.stage?.seek(look().t);
@@ -797,16 +885,16 @@ function renderMap(here) {
   });
   for (const [id, points] of lab.result?.tracks ?? []) {
     const trail = points.filter(p => p.t <= here.t + 1e-6 && p.t >= here.t - 4).map(p => mapPoint(size, p));
-    if (trail.length > 1) svg += `<polyline fill="none" stroke="${colorOf(id)}" stroke-width="0.6" points="${trail.map(p => `${p.x},${p.y}`).join(' ')}"/>`;
+    if (trail.length > 1) svg += `<polyline style="pointer-events:none" fill="none" stroke="${colorOf(id)}" stroke-width="0.6" points="${trail.map(p => `${p.x},${p.y}`).join(' ')}"/>`;
   }
   const entry = resultAt(here.t);
   for (const [id, at] of entry?.placed ?? []) {
     const m = mapPoint(size, here.people[at.index]);
-    svg += `<g class="player" style="pointer-events:none"><circle cx="${m.x}" cy="${m.y}" r="2.4" style="fill:${colorOf(id)}"/><text x="${m.x}" y="${m.y - 3}" style="fill:${colorOf(id)}">${escape(shortOf(id))}</text></g>`;
+    svg += `<g class="player" data-person="${at.index}" style="cursor:pointer"><circle cx="${m.x}" cy="${m.y}" r="2.4" style="fill:${colorOf(id)}"/><text x="${m.x}" y="${m.y - 3}" style="fill:${colorOf(id)}">${escape(shortOf(id))}</text></g>`;
   }
   for (const [id, spot] of entry?.coasting ?? []) {
     const m = mapPoint(size, spot);
-    svg += `<circle cx="${m.x}" cy="${m.y}" r="2.4" fill="none" stroke="${colorOf(id)}" stroke-dasharray="1 0.7" stroke-width="0.6"/>`;
+    svg += `<circle style="pointer-events:none" cx="${m.x}" cy="${m.y}" r="2.4" fill="none" stroke="${colorOf(id)}" stroke-dasharray="1 0.7" stroke-width="0.6"/>`;
   }
   $('map').innerHTML = svg;
 }

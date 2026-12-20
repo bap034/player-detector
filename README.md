@@ -250,7 +250,9 @@ Then the tracker runs over the recording again whenever something changes, in we
 - the field from above, with each player's path over the last 4 s;
 - the events: every stop (lost, who's who), every jump further than anyone can run, every look a player
   spends outside the field; click one to go there;
-- **marks**: pick a player and click them in the picture or on the map, where they really are. Each mark
+- **marks**: click someone in the picture or on the map and pick who they really are from the list that pops
+  up there (1–9, or ↑ ↓ and Enter; the tracker's guess is labelled; picking a name marked there already takes
+  the mark off). Each mark
   scores the tracker (right within 1.5 yd, on someone else, or not placed) and, as a fix after a stop does,
   puts them right from there (or only scores, with the box unticked). A point whose line was placed in the
   site starts from it, and its moments placed by hand become marks;
