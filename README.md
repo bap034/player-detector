@@ -254,7 +254,9 @@ Then the tracker runs over the recording again whenever something changes, in we
   up there (1–9, or ↑ ↓ and Enter; the tracker's guess is labelled; picking a name marked there already takes
   the mark off). Each mark
   scores the tracker (right within 1.5 yd, on someone else, or not placed) and, as a fix after a stop does,
-  puts them right from there (or only scores, with the box unticked). A point whose line was placed in the
+  puts them right from there (or only scores, with the box unticked). A mark fixes the time before it too
+  (ticked by default): the tracker also runs backward from it, and each look back to halfway to the mark
+  before takes that run for the players the mark placed (their tags show ↶). A point whose line was placed in the
   site starts from it, and its moments placed by hand become marks;
 - **Follow**: which team's players to track, ours to begin with. A point without a placed line starts from
   the team's players at the first look, at most seven (a line), those on the field before anyone past its
@@ -266,11 +268,14 @@ Then the tracker runs over the recording again whenever something changes, in we
 
 The marks' score counts, at each mark, the players it had right, on someone else, or nowhere, and of those
 wrong how many it never stopped to ask about since the mark before: those are the mistakes nobody would
-catch.
+catch. **Hidden marks right** scores the tracking between marks: each mark hidden in turn, how many of its
+players the tracker had right there running forward from the mark before, and then with the fill back from
+the mark after (on the first marked point: 63 → 73 of 116).
 
-`npm run replay -- recording.json [--log] [--score-only] [--until seconds] [--set name=value]` does the same
-from the command line (`scripts/replay.mjs`, over `lab/replay.js`); `--until` stops at that time in the
-video, for a point really scored before its marked end.
+`npm run replay -- recording.json [--log] [--score-only] [--no-fill] [--until seconds] [--set name=value]` does
+the same from the command line (`scripts/replay.mjs`, over `lab/replay.js`); `--no-fill` leaves the time before
+each mark as the tracker had it; `--until` stops at that time in the video, for a point really scored before its
+marked end.
 
 ### Watching the panorama
 

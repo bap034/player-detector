@@ -481,10 +481,10 @@ function prepare() {
 
 function rerun() {
   if (!lab.teamed) return;
-  const correct = $('correct').checked;
+  const correct = $('correct').checked, fill = $('fill').checked;
   try {
-    lab.result = replay(lab.teamed, lab.options, {correct});
-    lab.base = Object.keys(lab.options).length ? replay(lab.teamed, {}, {correct}) : null;
+    lab.result = replay(lab.teamed, lab.options, {correct, fill});
+    lab.base = Object.keys(lab.options).length ? replay(lab.teamed, {}, {correct, fill}) : null;
   } catch (error) {
     lab.result = null;
     say('look-state', error.message);
@@ -492,7 +492,8 @@ function rerun() {
   render();
 }
 
-$('correct').addEventListener('change', rerun);
+$('correct').addEventListener('change', () => { $('fill').disabled = !$('correct').checked; rerun(); });
+$('fill').addEventListener('change', rerun);
 
 // ---- the picture
 
@@ -543,7 +544,7 @@ function drawOverlay(ctx, stage) {
   const entry = resultAt(here.t);
   for (const [id, at] of entry?.placed ?? []) {
     const person = here.people[at.index];
-    const how = at.faint ? ' (faint)' : at.shared ? ' (shared)' : at.behind ? ' (behind)' : '';
+    const how = at.faint ? ' (faint)' : at.shared ? ' (shared)' : at.behind ? ' (behind)' : at.filled ? ' ↶' : '';
     tag(ctx, stage.toScreen(person.u, person.box.y), shortOf(id) + how, colorOf(id), false);
   }
   for (const [id, spot] of entry?.coasting ?? []) {
@@ -829,6 +830,13 @@ function renderScore() {
   if (m && m.right + m.wrong + m.missing) {
     const show = x => `${x.right} right, ${x.wrong} wrong, ${x.missing} unplaced (${x.silent ?? 0} of those never asked about)`;
     html += `<span>marks</span><span>${show(m)}</span><span class="muted">${mb ? show(mb) : ''}</span>`;
+  }
+  const h = lab.result?.summary.hidden, hb = lab.base?.summary.hidden;
+  if (h?.of) {
+    const show = x => `${x.forward} → ${x.filled} of ${x.of}`;
+    const cls = hb && h.filled !== hb.filled ? (h.filled > hb.filled ? 'better' : 'worse') : '';
+    html += `<span title="Each mark hidden in turn: players right there running forward from the mark before, then with the fill back from the mark after">hidden marks right (forward → filled)</span>` +
+      `<span class="${cls}">${show(h)}</span><span class="muted">${hb ? show(hb) : ''}</span>`;
   }
   $('score').innerHTML = html;
 }

@@ -92,3 +92,39 @@ test('a player not found at the start is listed, and a mark puts them in, even o
   assert.equal(tracks.get('P2').length, 3);
   assert.equal(summary.jumps, 0);
 });
+
+test('a mark also fixes the time before it, back to halfway from the mark before', () => {
+  const spot = (id, x, y) => { const p = F.fieldToPixel(CAMERA, {x, y}); return {player_id: id, u: p.u, v: p.v}; };
+  // A is placed at the start; B only by a mark at 3 s, walking along at 2 yd/s all the time
+  const looks = [];
+  for (let t = 0; t <= 4; t += 0.25) looks.push({t, people: [personAt(20, 15), personAt(40 + 2 * t, 25)]});
+  const rec = {
+    kind: KIND, version: 1, fit: CAMERA, size: F.DEFAULT_FIELD, colors: {}, players: ['A', 'B'],
+    frames: [{time_s: 0, players: [spot('A', 20, 15)]}, {time_s: 3, players: [spot('B', 46, 25)]}],
+    looks,
+  };
+  const before = t => replay(rec, {}, {fill: false}).tracks.get('B').filter(p => p.t < t).length;
+  assert.equal(before(3), 0);   // running forward, nobody knew where B was before the mark
+  const {tracks, looks: out, summary} = replay(rec);
+  const filled = tracks.get('B').filter(p => p.t < 3);
+  // the looks nearer the mark at 3 s than the start: 1.75 to 2.75
+  assert.deepEqual(filled.map(p => p.t), [1.75, 2, 2.25, 2.5, 2.75]);
+  assert.ok(filled.every(p => p.how === 'filled' && Math.abs(p.x - (40 + 2 * p.t)) < 0.5));
+  assert.equal(summary.filled, 5);
+  assert.ok(out.find(l => l.t === 2).placed.get('B').filled);
+  assert.equal(replay(rec, {}, {correct: false}).summary.filled, undefined);
+});
+
+test('hidden marks score the tracking between marks: each mark hidden in turn, forward and filled', () => {
+  const spot = (id, x, y) => { const p = F.fieldToPixel(CAMERA, {x, y}); return {player_id: id, u: p.u, v: p.v}; };
+  const looks = [];
+  for (let t = 0; t <= 4; t += 0.25) looks.push({t, people: [personAt(20 + 3 * t, 15)]});
+  const rec = {
+    kind: KIND, version: 1, fit: CAMERA, size: F.DEFAULT_FIELD, colors: {}, players: ['A'],
+    frames: [{time_s: 0, players: [spot('A', 20, 15)]}, {time_s: 2, players: [spot('A', 26, 15)]},
+      {time_s: 3, players: [spot('A', 29, 15)]}],
+    looks,
+  };
+  // the middle and last marks can't both be hidden (the last has none after it): one scored
+  assert.deepEqual(replay(rec).summary.hidden, {forward: 1, filled: 1, of: 1});
+});

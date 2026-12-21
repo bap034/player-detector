@@ -6,34 +6,34 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612210417">
-<link rel="stylesheet" href="lab.css?v=202612210417">
+<link rel="stylesheet" href="../src/style.css?v=202612210715">
+<link rel="stylesheet" href="lab.css?v=202612210715">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612210417",
-    "../src/clips.js": "../src/clips.js?v=202612210417",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612210417",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612210417",
-    "../src/detection.js": "../src/detection.js?v=202612210417",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612210417",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612210417",
-    "../src/game_view.js": "../src/game_view.js?v=202612210417",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612210417",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612210417",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612210417",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612210417",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612210417",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612210417",
-    "../src/points_model.js": "../src/points_model.js?v=202612210417",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612210417",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612210417",
-    "../src/scanner.js": "../src/scanner.js?v=202612210417",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612210417",
-    "../src/zip.js": "../src/zip.js?v=202612210417",
-    "./replay.js": "./replay.js?v=202612210417"
+    "../src/app.js": "../src/app.js?v=202612210715",
+    "../src/clips.js": "../src/clips.js?v=202612210715",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612210715",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612210715",
+    "../src/detection.js": "../src/detection.js?v=202612210715",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612210715",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612210715",
+    "../src/game_view.js": "../src/game_view.js?v=202612210715",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612210715",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612210715",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612210715",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612210715",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612210715",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612210715",
+    "../src/points_model.js": "../src/points_model.js?v=202612210715",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612210715",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612210715",
+    "../src/scanner.js": "../src/scanner.js?v=202612210715",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612210715",
+    "../src/zip.js": "../src/zip.js?v=202612210715",
+    "./replay.js": "./replay.js?v=202612210715"
   }
 }</script>
-<script type="module" src="lab.js?v=202612210417"></script>
+<script type="module" src="lab.js?v=202612210715"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -122,6 +122,7 @@
       <h2>Score</h2>
       <div id="score"></div>
       <label class="muted"><input type="checkbox" id="correct" checked> Marks put players right (as fixes after a stop do); off: they only score</label>
+      <label class="muted"><input type="checkbox" id="fill" checked> Marks fix the time before them too, back to halfway to the mark before (tags ↶)</label>
       <h2>Players <span class="muted">click someone in the picture or on the map and pick their name; two standing as one can share a box</span></h2>
       <p id="name-hint" class="lab-note" hidden>The names come from the stats, in no particular order at the start. Go to
         the first look and click each player where they stand, picking their name.</p>

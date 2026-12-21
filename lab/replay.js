@@ -30,11 +30,12 @@ export function withTeams(rec) {
 
 /**
  * The tracker over a recording. options: TRACKING settings to try. correct: marks put players where they
- * were marked, after scoring (as fixes in the app do); false: marks only score.
- * {summary, looks: [{t, placed: Map id → {index, faint, shared, behind}, coasting: Map id → {x, y}}],
+ * were marked, after scoring (as fixes in the app do); false: marks only score. fill (with correct): each
+ * mark also fixes the time before it, back to the mark before (see fillBack).
+ * {summary, looks: [{t, placed: Map id → {index, faint, shared, behind, filled}, coasting: Map id → {x, y}}],
  *  tracks: Map id → [{t, x, y, how}], events: [{t, kind, text, ids}]}
  */
-export function replay(rec, options = {}, {correct = true} = {}) {
+export function replay(rec, options = {}, {correct = true, fill = true} = {}) {
   const fit = rec.fit, size = rec.size;
   const ground = at => F.pixelToField(fit, at.u, at.v);
   const first = rec.frames[0];
@@ -66,6 +67,7 @@ export function replay(rec, options = {}, {correct = true} = {}) {
   summary.flips = +(flipsSeen / Math.max(1, flipsOf)).toFixed(3);
   const events = [];
   const looks = [];
+  const peopleOf = [];   // each look's people, beside looks
   const last = new Map();
   let wanted = 0, placedCount = 0;
   // when each player was last asked about (a stop naming them), and when the last mark was: a player found
@@ -77,6 +79,7 @@ export function replay(rec, options = {}, {correct = true} = {}) {
     const {placed, lost, pairs} = P.trackStep(tracker, look.t, look.people);
     const coasting = new Map([...tracker.tracks.values()].filter(track => !placed.has(track.id)).map(track => [track.id, {x: track.x, y: track.y}]));
     looks.push({t: look.t, placed, coasting});
+    peopleOf.push(look.people);
     summary.looks++;
     wanted += tracker.tracks.size;
     placedCount += placed.size;
@@ -91,7 +94,6 @@ export function replay(rec, options = {}, {correct = true} = {}) {
         }
       }
       last.set(id, {x: person.x, y: person.y, t: look.t});
-      tracks.get(id)?.push({t: look.t, x: person.x, y: person.y, how: at.faint ? 'faint' : at.shared ? 'shared' : at.behind ? 'behind' : ''});
       if (person.x < -2 || person.x > size.length + 2 || person.y < -2 || person.y > size.width + 2) {
         summary.outside++;
         events.push({t: look.t, kind: 'outside', ids: [id], text: `${id} outside the field (${person.x.toFixed(1)}, ${person.y.toFixed(1)}, ${person.team ?? 'no colour'})`});
@@ -125,7 +127,107 @@ export function replay(rec, options = {}, {correct = true} = {}) {
     if (mark) markedAt = look.t;
   }
   summary.seen = +(placedCount / Math.max(1, wanted)).toFixed(3);
+  if (correct && fill) summary.filled = fillBack(rec, looks, peopleOf, options);
+  if (correct) summary.hidden = hiddenMarks(rec, looks, peopleOf, options);
+  looks.forEach((entry, i) => {
+    for (const [id, at] of entry.placed) {
+      const person = peopleOf[i][at.index];
+      tracks.get(id)?.push({t: entry.t, x: person.x, y: person.y,
+        how: at.faint ? 'faint' : at.shared ? 'shared' : at.behind ? 'behind' : at.filled ? 'filled' : ''});
+    }
+  });
   return {summary, looks, tracks, events};
+}
+
+/**
+ * The tracker run backward in time from a moment whose players are known (a mark), over the looks from
+ * downTo up to it: Map look time (ms) → placed, as trackStep gives it.
+ */
+export function trackBack(rec, frame, downTo, options = {}) {
+  const ground = at => F.pixelToField(rec.fit, at.u, at.v);
+  const tracker = P.createTracker([], {fit: rec.fit, ...options});
+  const T = frame.time_s;
+  for (const player of frame.players) {
+    const at = ground(player);
+    if (at) P.placeTrack(tracker, {id: player.player_id, x: at.x, y: at.y, t: 0});
+  }
+  const out = new Map();
+  const span = rec.looks.filter(look => look.t >= downTo - 1e-6 && look.t < T - 1e-6).reverse();
+  // time runs the other way: T - t grows as the looks go back
+  for (const look of span) out.set(Math.round(look.t * 1000), P.trackStep(tracker, T - look.t, look.people).placed);
+  return out;
+}
+
+/** The later of the marks (the start included) that placed this player at or before t. */
+function markedBefore(frames, id, t) {
+  let at = frames[0].time_s;
+  for (const frame of frames) {
+    if (frame.time_s > t + 1e-6) break;
+    if (frame.players.some(p => p.player_id === id)) at = frame.time_s;
+  }
+  return at;
+}
+
+/**
+ * Each mark fixes the time before it too: between two marks the tracker also runs backward from the later
+ * one, and each player at each look takes whichever run started from the nearer mark (a mark only knows
+ * the players it placed). On a marked point this got about one more hidden mark right in six (see
+ * hiddenMarks). Changes looks in place; returns how many player-looks it changed.
+ */
+export function fillBack(rec, looks, peopleOf, options = {}) {
+  const frames = rec.frames;
+  const index = new Map(looks.map((entry, i) => [Math.round(entry.t * 1000), i]));
+  let changed = 0;
+  for (let j = 1; j < frames.length; j++) {
+    const a = frames[j - 1].time_s, b = frames[j].time_s;
+    const ids = new Set(frames[j].players.map(p => p.player_id));
+    for (const [key, placed] of trackBack(rec, frames[j], a, options)) {
+      const i = index.get(key);
+      if (i == null) continue;
+      const t = looks[i].t;
+      for (const [id, at] of placed) {
+        if (!ids.has(id) || b - t >= t - markedBefore(frames, id, t)) continue;
+        const before = looks[i].placed.get(id);
+        const person = peopleOf[i][at.index], was = before && peopleOf[i][before.index];
+        if (!was || Math.hypot(person.x - was.x, person.y - was.y) > 1.5) changed++;
+        looks[i].placed.set(id, {...at, filled: true});
+        looks[i].coasting.delete(id);
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * How well the tracking between marks does, scored by hiding each mark in turn: where the tracker had its
+ * players running forward from the mark before (as the lab shows it without the hidden one), and with the
+ * fill from the mark after. {forward, filled, of}: players right within 1.5 yd, of those marked.
+ */
+export function hiddenMarks(rec, looks, peopleOf, options = {}) {
+  const frames = rec.frames;
+  const ground = at => F.pixelToField(rec.fit, at.u, at.v);
+  const score = {forward: 0, filled: 0, of: 0};
+  for (let k = 1; k < frames.length - 1; k++) {
+    const t = frames[k].time_s, key = Math.round(t * 1000);
+    const i = looks.findIndex(entry => Math.round(entry.t * 1000) === key);
+    if (i < 0) continue;
+    const back = trackBack(rec, frames[k + 1], frames[k - 1].time_s, options).get(key);
+    const ids = new Set(frames[k + 1].players.map(p => p.player_id));
+    const hidden = frames.filter((_, n) => n !== k);
+    for (const player of frames[k].players) {
+      const g = ground(player);
+      if (!g) continue;
+      const right = at => !!at && Math.hypot(peopleOf[i][at.index].x - g.x, peopleOf[i][at.index].y - g.y) <= 1.5;
+      // the forward run here is before this mark's own fix, so it already doesn't know it
+      const forward = looks[i].placed.get(player.player_id);
+      const fromBack = ids.has(player.player_id) && back?.get(player.player_id);
+      const useBack = fromBack && frames[k + 1].time_s - t < t - markedBefore(hidden, player.player_id, t);
+      score.of++;
+      score.forward += right(forward);
+      score.filled += right(useBack ? fromBack : forward);
+    }
+  }
+  return score;
 }
 
 export const ON_FIELD = 7;
