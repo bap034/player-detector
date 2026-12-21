@@ -713,6 +713,17 @@ function goTo(index) {
 }
 
 $('back').addEventListener('click', () => goTo(lab.index - 1));
+$('prev-stop').addEventListener('click', () => goToStop(-1));
+$('next-stop').addEventListener('click', () => goToStop(1));
+
+/** To the previous (-1) or next (1) stop (lost, who's who), from the look on screen. */
+function goToStop(direction) {
+  const here = look();
+  if (!here || !lab.result) return;
+  const times = lab.result.events.filter(e => e.kind === 'lost' || e.kind === 'pair').map(e => e.t);
+  const t = direction > 0 ? times.find(x => x > here.t + 1e-6) : times.findLast(x => x < here.t - 1e-6);
+  if (t != null) goTo(lab.teamed.looks.findIndex(l => Math.abs(l.t - t) < 1e-6));
+}
 $('forward').addEventListener('click', () => goTo(lab.index + 1));
 $('play').addEventListener('click', togglePlay);
 
@@ -743,6 +754,9 @@ document.addEventListener('keydown', event => {
   } else if (event.key === ' ') {
     event.preventDefault();
     togglePlay();
+  } else if (/^[ad]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    goToStop(event.key.toLowerCase() === 'd' ? 1 : -1);
   } else if (/^[1-9]$/.test(event.key) && lab.rec?.players[Number(event.key) - 1]) {
     lab.selected = lab.rec.players[Number(event.key) - 1];
     render();
@@ -842,9 +856,15 @@ $('players').addEventListener('click', event => {
 
 function renderEvents() {
   const here = look();
-  $('events').innerHTML = (lab.result?.events ?? []).map((event, i) =>
-    `<li data-i="${i}" class="${Math.abs(event.t - here.t) < 1e-6 ? 'here' : ''}"><span class="t">${clock(event.t)}.${String(Math.round((event.t % 1) * 100)).padStart(2, '0')}</span>` +
-    `<span class="${event.kind}">${escape(event.text.replace(/\b[\w-]+\b/g, word => lab.rec.players.some(p => String(p) === word) ? shortOf(word) : word))}</span></li>`).join('');
+  // events at the same moment show its time once, so one moment's several doubts read apart from several moments
+  const events = lab.result?.events ?? [];
+  $('events').innerHTML = events.map((event, i) => {
+    const same = i > 0 && Math.abs(events[i - 1].t - event.t) < 1e-6;
+    const time = same ? '' : `${clock(event.t)}.${String(Math.round((event.t % 1) * 100)).padStart(2, '0')}`;
+    const next = events[i + 1] && Math.abs(events[i + 1].t - event.t) < 1e-6;
+    return `<li data-i="${i}" class="${[Math.abs(event.t - here.t) < 1e-6 ? 'here' : '', same ? 'same' : '', next ? 'more' : ''].join(' ').trim()}"><span class="t">${time}</span>` +
+    `<span class="${event.kind}">${escape(event.text.replace(/\b[\w-]+\b/g, word => lab.rec.players.some(p => String(p) === word) ? shortOf(word) : word))}</span></li>`;
+  }).join('');
 }
 
 $('events').addEventListener('click', event => {

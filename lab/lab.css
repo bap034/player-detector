@@ -28,10 +28,12 @@ body:has(.lab) { height: auto; min-height: 100%; }
 #score .better { color: #57c78a; }
 #score .worse { color: #f0a050; }
 #events { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font-size: 12px; }
-#events li { padding: 2px 4px; border-radius: 3px; cursor: pointer; display: flex; gap: 8px; }
+#events li { padding: 2px 4px; border-left: 2px solid transparent; border-radius: 3px; cursor: pointer; display: flex; gap: 8px; }
 #events li:hover { background: #1b2029; }
 #events li.here { background: #172235; }
-#events .t { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 42px; }
+#events .t { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; width: 50px; }
+#events li:not(.same) { margin-top: 3px; }
+#events li.more, #events li.same { border-left-color: var(--line); border-radius: 0; }
 #events .jump, #events .outside { color: #f07070; }
 #events .lost, #events .pair { color: #f0a050; }
 #events .mark { color: #57c78a; }

@@ -249,7 +249,7 @@ Then the tracker runs over the recording again whenever something changes, in we
   each player's tag on whoever the tracker has them on (a dashed tag where they're carried on unseen);
 - the field from above, with each player's path over the last 4 s;
 - the events: every stop (lost, who's who), every jump further than anyone can run, every look a player
-  spends outside the field; click one to go there;
+  spends outside the field; click one to go there (`a` and `d`, or ⇤ ⇥, go to the previous or next stop);
 - **marks**: click someone in the picture or on the map and pick who they really are from the list that pops
   up there (1–9, or ↑ ↓ and Enter; the tracker's guess is labelled; picking a name marked there already takes
   the mark off). Each mark
