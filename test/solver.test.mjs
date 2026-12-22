@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../src/field_calibration.js';
-import {createSolver, nextCheck, solved} from '../lab/solver.js';
+import {behind, createSolver, nextCheck, solved} from '../lab/solver.js';
 import {learnLooks, lookOf, covered, hasLooks, PATCH} from '../lab/looks.js';
 import {replay, KIND} from '../lab/replay.js';
 import {PERSON_YARDS} from '../src/line_placement.js';
@@ -133,4 +133,40 @@ test('overlapped people get no look, and recordings say whether they have any', 
   assert.deepEqual(people.map(p => covered(p, people)), [true, true, false]);
   assert.equal(hasLooks({looks: [{people}]}), false);
   assert.equal(hasLooks({looks: [{people: [{...people[2], look: [1]}]}]}), true);
+});
+
+/** Front and back stand in line with the camera; from look a to b they are found as one box, feet to head. */
+function inLine(count, a, b, marks) {
+  const front = {x: 45, y: 12}, away = {x: front.x - fit.centre[0], y: front.y - fit.centre[1]};
+  const back = {x: front.x + away.x * 0.35, y: front.y + away.y * 0.35};
+  const rec = point([['A', 'us', () => front], ['B', 'us', () => back], ['O', 'them', t => ({x: back.x + 4 + t / 4, y: back.y + 1})]], count, marks);
+  for (let l = a; l <= b; l++) {
+    const [one, two, other] = rec.looks[l].people;
+    const top = Math.min(one.box.y, two.box.y), foot = one.box.y + one.box.h;
+    rec.looks[l].people = [{...one, team: 'them', box: {...one.box, y: top, h: foot - top}}, other];   // read between the two
+  }
+  for (const frame of rec.frames) {   // a mark on the box is at its feet, whoever it's for
+    const l = Math.round(frame.time_s * 4);
+    if (l >= a && l <= b) for (const p of frame.players) if (p.player_id === 'B') Object.assign(p, {u: rec.looks[l].people[0].u, v: rec.looks[l].people[0].v});
+  }
+  return {rec, front, back};
+}
+
+test('a tall box says where the one behind stands; a person by themselves has nobody behind', () => {
+  const {rec, back} = inLine(8, 4, 6, [[0, ['A', 'B']]]);
+  const at = behind(fit, rec.looks[5].people[0]);
+  assert.ok(Math.hypot(at.x - back.x, at.y - back.y) < 1, JSON.stringify(at));
+  assert.equal(behind(fit, rec.looks[0].people[0]), null);
+});
+
+test('two found as one tall box both keep their place, and a mark on it holds for the one behind', () => {
+  const {rec, front, back} = inLine(33, 8, 24, [[0, ['A', 'B']], [16, ['B']]]);
+  const {placed} = createSolver(rec, {looks: 0}).solve(rec.frames);
+  assert.equal(right(rec, placed, 'A', () => front), 33);
+  rec.looks.forEach((look, l) => {
+    const mine = placed[l].get('B');
+    assert.ok(mine, `B is lost at look ${l}`);
+    assert.equal(mine.index, l >= 8 && l <= 24 ? 0 : 1, `B is on someone else at look ${l}`);
+    assert.equal(mine.shared, l >= 8 && l <= 24);
+  });
 });

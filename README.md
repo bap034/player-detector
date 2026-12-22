@@ -294,6 +294,12 @@ jersey reading in both:
 | 20 s | 70 / 25 | 86 / 9 |
 | 30 s | 64 / 31 | 85 / 11 |
 
+Two players in line with the camera are often found as one tall box, from the front one's feet to the back one's
+head. A box 1.2 times a person's height or more (about 3% of them) may hold two: the second stands where the
+top of the box puts a head, and a mark on the box can mean either. Before this the one behind was taken to be yards
+nearer the camera, so a fix lasted a look. On the third marked point, scored on the user's later marks: 73 → 93%
+right after 11 checks, and 18 → 6 more moments to fix; the other two points hardly change.
+
 When to stop (`lab/checks.js`): each check keeps how many players were shown wrong before it. It says **Enough**
 once no stretch is longer than 17 s and at most 2 players were wrong in the last two checks (or with checks 8 s
 apart); until then, at least how many more. Against answers the checks didn't use, on two points of one game:

@@ -28,22 +28,43 @@ export const SOLVER = {
   rounds: 16,       // of bargaining, at most
   edge: 1.6,        // yards past the field's lines
   before: 20,       // ways to reach each person that are considered
+  tall: 1.2,        // a box this many times a person's height may hold two: one behind the other (see behind)
+  back: 0.5,        // cost of being the one behind
+  broken: 30,       // a mark that can't be reached from the one before, when choosing which of the two it's on
   looks: 0.15,      // weight of what a player looks like (see looks.js)
   looksMax: 6,
 };
 
+/**
+ * Where someone behind the person in a tall box stands: two in line with the camera are often found as one box,
+ * from the front one's feet to the back one's head. {x, y} where a standing person's head is at its top, or null.
+ */
+export function behind(fit, p, tall = SOLVER.tall) {
+  if (!fit || !p.box || !p.expected || p.box.h / p.expected < tall) return null;
+  const [x, y, z] = fit.centre;   // the ground, raised to head height
+  const at = F.pixelToField({...fit, centre: [x, y, z - PERSON_YARDS]}, p.box.x + p.box.w / 2, p.box.y);
+  return at && Math.hypot(at.x - p.x, at.y - p.y) > 1 ? at : null;
+}
+
 /** Everyone found, and the ways to get from one to the next, with what each turn costs. */
 function buildGraph(rec, o) {
-  const people = [], byLook = [], idOf = [];
+  const people = [], byLook = [], idOf = [], backOf = new Map();
+  const off = (x, y) => size && Math.max(-x, x - size.length, -y, y - size.width) > o.edge;
   const size = rec.size;
   rec.looks.forEach((look, l) => {
     const here = [], ids = new Map();
     look.people.forEach((p, index) => {
       if ((p.box?.score ?? 1) < o.least) return;
-      if (size && Math.max(-p.x, p.x - size.length, -p.y, p.y - size.width) > o.edge) return;
+      const back = o.tall ? behind(rec.fit, p, o.tall) : null;
+      if (off(p.x, p.y)) return;
       ids.set(index, people.length);
       here.push(people.length);
-      people.push({l, index, t: look.t, x: p.x, y: p.y, p, scale: pictureScale(rec.fit, p)});
+      people.push({l, index, t: look.t, x: p.x, y: p.y, p, scale: pictureScale(rec.fit, p), two: !!back});
+      if (back && !off(back.x, back.y)) {
+        backOf.set(people.length - 1, people.length);
+        here.push(people.length);
+        people.push({l, index, t: look.t, ...back, p, scale: pictureScale(rec.fit, {...p, ...back}), two: true, back: true});
+      }
     });
     byLook.push(here);
     idOf.push(ids);
@@ -78,8 +99,9 @@ function buildGraph(rec, o) {
       turn[at[e] + q] = Math.min(d * d / spread, o.turnMax);
     });
   }
-  const own = Float64Array.from(people, ({p}) => colourCost(p, o) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
-  return {people, byLook, idOf, into, from, to, at, turn, skipped, run, own,
+  // a tall box's colour is read between the two of them: it says nothing about either
+  const own = Float64Array.from(people, ({p, two, back}) => (two ? Math.min(o.unknown, colourCost(p, o)) : colourCost(p, o)) + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
+  return {people, byLook, idOf, backOf, into, from, to, at, turn, skipped, run, own,
     cost: new Float64Array(from.length), via: new Int32Array(from.length)};
 }
 
@@ -132,7 +154,34 @@ function cheapest(g, o, a, b, last, price, looks) {
   }
   const path = [];
   for (let e = end; e >= 0; e = via[e]) path.push(g.to[e]);
+  path.cost = b == null ? best : path[0] === b ? best + 1e6 : best + o.broken;
   return path.reverse();
+}
+
+/** Marks on a tall box: which of its two each is on, by what's cheapest with the marks either side. */
+function settle(g, o, pins, last) {
+  if (!g.backOf.size) return pins;
+  const free = new Float64Array(g.people.length), taken = new Set(), out = new Map();
+  for (const [id, list] of pins) {
+    if (!list.some(n => g.backOf.has(n))) { out.set(id, list); continue; }
+    let ways = null;
+    list.forEach((n, k) => {
+      const back = g.backOf.get(n);
+      ways = (back == null ? [n] : [n, back]).map(to => {
+        const extra = (taken.has(to) ? 2 * o.share + o.unknown : 0) + (to === back ? o.back : 0);
+        if (!ways) return {cost: extra, path: [to]};
+        return ways.map(w => ({cost: w.cost + extra + cheapest(g, o, w.path[k - 1], to, g.people[to].l, free, null).cost, path: [...w.path, to]}))
+          .reduce((a, b) => (b.cost < a.cost ? b : a));
+      });
+    });
+    // and what comes after the last one
+    const end = ways.length > 1 && last > g.people[list.at(-1)].l
+      ? ways.map(w => ({...w, cost: w.cost + cheapest(g, o, w.path.at(-1), null, Math.min(last, g.people[list.at(-1)].l + 40), free, null).cost})) : ways;
+    const best = end.reduce((a, b) => (b.cost < a.cost ? b : a)).path;
+    for (const n of best) taken.add(n);
+    out.set(id, best);
+  }
+  return out;
 }
 
 /** All the players' paths between their marks: Map id → [people], in order. pins: Map id → [people]. */
@@ -173,13 +222,13 @@ function looksFrom(g, o, paths) {
   for (const path of paths.values()) for (const n of path) uses.set(n, (uses.get(n) ?? 0) + 1);
   const examples = [];
   for (const [id, path] of paths) {
-    for (const n of path) if (uses.get(n) === 1 && g.people[n].p.team !== 'them') examples.push({id, person: g.people[n].p});
+    for (const n of path) if (uses.get(n) === 1 && !g.people[n].two && g.people[n].p.team !== 'them') examples.push({id, person: g.people[n].p});
   }
   const costs = learnLooks(examples, [...paths.keys()]);
   if (!costs) return null;
   const out = new Map([...paths.keys()].map(id => [id, new Float64Array(g.people.length)]));
-  g.people.forEach(({p}, n) => {
-    const each = costs(p);
+  g.people.forEach(({p, two}, n) => {
+    const each = two ? null : costs(p);
     if (each) for (const [id, c] of each) out.get(id)[n] = o.looks * Math.min(o.looksMax, c);
   });
   return out;
@@ -202,6 +251,7 @@ export function createSolver(rec, options = {}) {
     if (!spot) return null;
     let best = null, gap = 1.5;
     for (const n of g.byLook[l]) {
+      if (g.people[n].back) continue;   // marks are at the box's feet (see settle)
       const d = Math.hypot(g.people[n].x - spot.x, g.people[n].y - spot.y);
       if (d <= gap) { gap = d; best = n; }
     }
@@ -220,17 +270,18 @@ export function createSolver(rec, options = {}) {
   let looks = null;
   return {
     solve(frames) {
-      const pins = pinsFrom(frames);
+      const pins = settle(g, o, pinsFrom(frames), last);
       let paths = bargain(g, o, pins, null, 0, last);
       looks = o.looks ? looksFrom(g, o, paths) : null;
       if (looks) paths = bargain(g, o, pins, looks, 0, last);
       const placed = rec.looks.map(() => new Map()), carried = rec.looks.map(() => new Map());
       const uses = new Map();
-      for (const path of paths.values()) for (const n of path) uses.set(n, (uses.get(n) ?? 0) + 1);
+      const box = n => g.people[n].l * 1000 + g.people[n].index;   // two in one tall box share it as well
+      for (const path of paths.values()) for (const n of path) uses.set(box(n), (uses.get(box(n)) ?? 0) + 1);
       for (const [id, path] of paths) {
         path.forEach((n, k) => {
           const a = g.people[n], b = g.people[path[k + 1]];
-          placed[a.l].set(id, {index: a.index, faint: (a.p.box?.score ?? 1) < o.sure, shared: uses.get(n) > 1, behind: false});
+          placed[a.l].set(id, {index: a.index, faint: (a.p.box?.score ?? 1) < o.sure, shared: uses.get(box(n)) > 1, behind: false});
           // not found in between: carried on in a straight line
           for (let l = a.l + 1; b && l < b.l; l++) {
             const share = (rec.looks[l].t - a.t) / (b.t - a.t);
@@ -258,13 +309,13 @@ export function createSolver(rec, options = {}) {
         }
         const l = lookAt.get(Math.round(sorted[k].time_s * 1000));
         if (l == null) continue;
-        const paths = bargain(g, o, pins, looks, from, Math.max(l, upTo));
+        const paths = bargain(g, o, settle(g, o, pins, Math.max(l, upTo)), looks, from, Math.max(l, upTo));
         for (const player of sorted[k].players) {
           const spot = F.pixelToField(rec.fit, player.u, player.v);
           if (!spot) continue;
           score.of++;
           const n = paths.get(player.player_id)?.find(q => g.people[q].l === l);
-          if (n != null && Math.hypot(g.people[n].x - spot.x, g.people[n].y - spot.y) <= 1.5) score.right++;
+          if (n != null && Math.hypot(g.people[n].p.x - spot.x, g.people[n].p.y - spot.y) <= 1.5) score.right++;
         }
         score.done = k / Math.max(1, sorted.length - 2);
         yield score;
