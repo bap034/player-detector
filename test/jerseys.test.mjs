@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {canSkipGrass, createHalfSplit, hasShirts, shirtLab} from '../lab/jerseys.js';
+import {withTeams} from '../lab/replay.js';
+
+const US = '#f4f4f4', THEM = '#112454', size = {length: 110, width: 40, endzone: 20};
+const pixels = (...groups) => groups.flatMap(([n, r, g, b]) => Array.from({length: n}, () => [r, g, b, 255]).flat());
+const NAVY = [17, 36, 84], GRASS = [120, 130, 70];
+const person = (L, x, y = 20, more = {}) => ({x, y, lens: 0, lab: [L, 4, -18], box: {score: 0.9}, ...more});
+
+test('a navy jersey half over grass still reads navy', () => {
+  const patch = pixels([40, ...NAVY], [60, ...GRASS]);
+  assert.ok(shirtLab(patch)[0] < 20);
+  assert.ok(shirtLab(patch, false)[0] > 40);
+  // nothing but grass: the whole patch is read rather than nothing
+  assert.ok(shirtLab(pixels([3, ...NAVY], [60, ...GRASS]))[0] > 40);
+});
+
+test('grass is only left out when neither team wears its colours', () => {
+  assert.equal(canSkipGrass({us: US, them: THEM}), true);
+  assert.equal(canSkipGrass({us: '#000000', them: US}), true);
+  assert.equal(canSkipGrass({us: '#ffd400', them: THEM}), false);
+  assert.equal(canSkipGrass({us: US, them: '#1f8a3b'}), false);
+  assert.equal(canSkipGrass({us: US, them: null}), false);
+});
+
+test('the line falls where half the jerseys seen are on each side, however much the white ones vary', () => {
+  const split = createHalfSplit(US, THEM, {size});
+  const look = shade => [...[14, 15, 16, 17, 18, 19, 20].map((L, i) => person(L, 5 + i * 14, 8)),
+    ...[34, 38, 45, 60, 75, 85, 92].map((L, i) => person(L - shade, 5 + i * 14, 32))];
+  let teams;
+  for (let k = 0; k < 8; k++) teams = split.teams(look(k % 2 ? 6 : 0), k * 0.25);
+  assert.deepEqual(teams, [...Array(7).fill('them'), ...Array(7).fill('us')]);
+});
+
+test('someone alone is remembered from look to look; in a crowd nobody is', () => {
+  const learned = () => {
+    const split = createHalfSplit(US, THEM, {size});
+    for (let k = 0; k < 8; k++) split.teams([14, 15, 16, 17, 60, 62, 64, 66].map((L, i) => person(L, 5 + i * 13)), k * 0.25 - 10);
+    return split;
+  };
+  const brief = 46;   // a dark jersey reading light for one look
+  const alone = learned();
+  alone.teams([person(14, 50)], 0);
+  assert.notEqual(alone.teams([person(brief, 50.5)], 0.25)[0], 'us');
+  const crowd = learned();
+  crowd.teams([person(14, 50), person(15, 51)], 0);
+  assert.equal(crowd.teams([person(brief, 50.5), person(15, 51.5)], 0.25)[0], 'us');
+});
+
+test('a recording uses the new readings when it has them, and the old way when asked or without them', () => {
+  // the old readings call everyone light; the new ones tell them apart
+  const people = shirts => [...Array(4)].flatMap((_, i) => [
+    person(60, 5 + i * 25, 8, shirts ? {shirt: [15, 4, -18]} : {}), person(62, 5 + i * 25, 32, shirts ? {shirt: [62, 4, -18]} : {})]);
+  const rec = shirts => ({colors: {us: US, them: THEM}, size, looks: Array.from({length: 8}, (_, k) => ({t: k / 4, people: people(shirts)}))});
+  const last = r => r.looks.at(-1).people.map(p => p.team);
+  assert.equal(hasShirts(rec(true)), true);
+  assert.equal(hasShirts(rec(false)), false);
+  assert.deepEqual(last(withTeams(rec(true))), ['them', 'us', 'them', 'us', 'them', 'us', 'them', 'us']);
+  assert.deepEqual(last(withTeams(rec(true), {jerseys: 'old'})), last(withTeams(rec(false))));
+});

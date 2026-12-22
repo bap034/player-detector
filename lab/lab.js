@@ -7,6 +7,7 @@ import * as M from '../src/points_model.js';
 import * as S from '../src/stats_import.js';
 import {detectPeople} from '../src/person_detector.js';
 import {createPanoramaStage, drawFieldLines, fieldMapBase, mapPoint, clock} from '../src/panorama_stage.js';
+import {canSkipGrass, hasShirts, shirtLab} from './jerseys.js';
 import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
 
 const $ = id => document.getElementById(id);
@@ -19,7 +20,7 @@ const r2 = value => Math.round(value * 100) / 100;
 const lab = {
   doc: null, panorama: null, stage: null, games: [], names: new Map(),
   rec: null, teamed: null, result: null, base: null, options: {},
-  index: 0, selected: null, recording: null, playing: null, recHandle: null,
+  index: 0, selected: null, recording: null, rereading: null, playing: null, recHandle: null,
 };
 
 // ---- files: opened with the buttons or dropped on the page, each told apart by what's in it. Where the
@@ -278,8 +279,13 @@ function fitNow() {
 
 function updateButtons() {
   const canRecord = !!(lab.doc && lab.panorama);
-  $('record').disabled = !canRecord && !lab.recording;
-  $('save-recording').disabled = !lab.rec;
+  $('record').disabled = (!canRecord && !lab.recording) || !!lab.rereading;
+  $('save-recording').disabled = !lab.rec || lab.rereading;
+  const oldReads = !!lab.rec && !hasShirts(lab.rec);
+  $('reread').hidden = !oldReads && !lab.rereading;
+  $('reread').disabled = !lab.panorama || !!lab.recording;
+  $('new-jerseys').disabled = oldReads;
+  $('jersey-hint').hidden = !oldReads;
   // the steps: done, waiting for an earlier one, or the one to do now
   const filesDone = canRecord || !!lab.rec;
   $('step-files').classList.toggle('done', filesDone);
@@ -305,30 +311,19 @@ async function record() {
   const colors = {us: lab.doc.teams?.us?.color ?? null, them: lab.doc.teams?.them?.color ?? null};
   const run = lab.recording = {stop: false};
   $('record').textContent = 'Stop recording';
-  const video = document.createElement('video');
-  video.muted = true;
-  video.src = URL.createObjectURL(lab.panorama);
-  await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = () => reject(Error('the panorama won\'t play here')); });
-  const canvas = document.createElement('canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  const ctx = canvas.getContext('2d', {willReadFrequently: true});
-  const k = canvas.width / F.PANORAMA;
+  updateButtons();
+  const {video, canvas, ctx, k} = await openFrames();
   const areas = P.searchAreas(fit, size).map(a => ({x: a.x * k, y: a.y * k, w: a.w * k, h: a.h * k, lens: a.lens}));
   const end = Math.min(pointEnd(point), video.duration - 0.1);
   const looks = [];
   const started = performance.now();
   try {
     for (let t = point.start_s; t <= end + 1e-6 && !run.stop; t = Math.round((t + STEP) * 1000) / 1000) {
-      video.currentTime = t;
-      await new Promise(resolve => { video.onseeked = resolve; });
-      ctx.drawImage(video, 0, 0);
+      await drawFrame(video, ctx, t);
       const found = await detectPeople(canvas, areas, {threshold: THRESHOLD});
       const boxes = found.map(b => ({...b, x: b.x / k, y: b.y / k, w: b.w / k, h: b.h / k}));
       const people = P.onField(boxes, fit, size).map(p => {
-        const r = P.torsoRect(p.box);
-        const lab = P.medianLab(ctx.getImageData(r.x * k, r.y * k, Math.max(1, r.w * k), Math.max(1, r.h * k)).data);
-        return {x: r2(p.x), y: r2(p.y), u: r2(p.u), v: r2(p.v), lens: p.lens, expected: r2(p.expected ?? 0), lab: lab.map(r2),
+        return {x: r2(p.x), y: r2(p.y), u: r2(p.u), v: r2(p.v), lens: p.lens, expected: r2(p.expected ?? 0), ...readJersey(ctx, k, p.box, colors),
           box: {x: r2(p.box.x), y: r2(p.box.y), w: r2(p.box.w), h: r2(p.box.h), score: r2(p.box.score)}};
       });
       looks.push({t, people});
@@ -352,6 +347,74 @@ async function record() {
   say('record-state', `Recorded ${looks.length} looks (${clock(looks[0].t)}–${clock(looks.at(-1).t)}). Save the recording to skip this next time.`);
   prepare();
   updateButtons();
+}
+
+/** The panorama ready to be read frame by frame: {video, canvas, ctx, k (canvas pixels per panorama pixel)}. */
+async function openFrames() {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.src = URL.createObjectURL(lab.panorama);
+  await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = () => reject(Error('the panorama won\'t play here')); });
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  return {video, canvas, ctx: canvas.getContext('2d', {willReadFrequently: true}), k: canvas.width / F.PANORAMA};
+}
+
+async function drawFrame(video, ctx, t) {
+  video.currentTime = t;
+  await new Promise(resolve => { video.onseeked = resolve; });
+  ctx.drawImage(video, 0, 0);
+}
+
+/** A box's jersey read both ways: lab as the site does, shirt the new way (jerseys.js). */
+function readJersey(ctx, k, box, colors) {
+  const r = P.torsoRect(box);
+  const pixels = ctx.getImageData(r.x * k, r.y * k, Math.max(1, r.w * k), Math.max(1, r.h * k)).data;
+  return {lab: P.medianLab(pixels).map(r2), shirt: shirtLab(pixels, canSkipGrass(colors)).map(r2)};
+}
+
+$('reread').addEventListener('click', () => (lab.rereading ? (lab.rereading.stop = true) : reread()));
+
+/** Adds the new jersey readings to a recording made before them: its boxes, read again from the panorama. */
+async function reread() {
+  const rec = lab.rec;
+  const run = lab.rereading = {stop: false};
+  $('reread').textContent = 'Stop rereading';
+  updateButtons();
+  const shirts = [], off = [];
+  let video, message;
+  try {
+    const frames = await openFrames();
+    video = frames.video;
+    for (const [i, look] of rec.looks.entries()) {
+      if (run.stop || lab.rec !== rec) break;
+      if (look.t > video.duration) throw Error('the panorama is shorter than this recording');
+      await drawFrame(video, frames.ctx, look.t);
+      shirts.push(look.people.map(p => {
+        if (!p.lab) return null;
+        const read = readJersey(frames.ctx, frames.k, p.box, rec.colors);
+        off.push(Math.abs(read.lab[0] - p.lab[0]));
+        return read.shirt;
+      }));
+      say('record-state', `Rereading jerseys… ${i + 1} of ${rec.looks.length} looks`);
+    }
+    // the same frames give the same old readings: if not, this isn't the panorama it was recorded from
+    off.sort((a, b) => a - b);
+    if (run.stop || lab.rec !== rec) message = 'Rereading stopped: nothing changed.';
+    else if (off[off.length >> 1] > 3) message = 'Those jerseys don\'t match the recording: is this the panorama it was made from? Nothing changed.';
+    else {
+      rec.looks.forEach((look, i) => look.people.forEach((p, j) => { if (shirts[i][j]) p.shirt = shirts[i][j]; }));
+      message = 'Jerseys reread. Save the recording to keep them.';
+    }
+  } catch (error) {
+    message = `Rereading stopped: ${error.message}. Nothing changed.`;
+  }
+  if (video) URL.revokeObjectURL(video.src);
+  lab.rereading = null;
+  $('reread').textContent = 'Reread jerseys';
+  say('record-state', message);
+  if (lab.rec === rec) resplit(); else updateButtons();
 }
 
 /**
@@ -470,7 +533,7 @@ function prepare() {
   lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
   nameFromStats();
   showTeams();
-  lab.teamed = withTeams(lab.rec);
+  lab.teamed = splitNow();
   lab.index = 0;
   // the first player still to place, if any (not found at the start), else the first
   const started = new Set(lab.rec.frames[0]?.players.map(p => p.player_id));
@@ -478,6 +541,17 @@ function prepare() {
   openStage();
   rerun();
 }
+
+const splitNow = () => withTeams(lab.rec, {jerseys: $('new-jerseys').checked ? 'new' : 'old'});
+
+/** The jerseys split into teams again, staying at the same look. */
+function resplit() {
+  if (!lab.rec) return;
+  lab.teamed = splitNow();
+  rerun();
+}
+
+$('new-jerseys').addEventListener('change', resplit);
 
 function rerun() {
   if (!lab.teamed) return;

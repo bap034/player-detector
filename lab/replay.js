@@ -5,22 +5,28 @@
 // A recording: {kind: 'player-detector tracking recording', version: 1, fit, size, colors,
 //   players: [ids], frames: [{time_s, players: [{player_id, u, v}]}], looks: [{t, people: [...]}]}
 // frames: the start (the first frame) and marks: where players really were at some looks, set by hand.
-// looks: the people found at each look, {x, y, u, v, lens, expected, box: {x, y, w, h, score}, lab, team}.
+// looks: the people found at each look, {x, y, u, v, lens, expected, box: {x, y, w, h, score}, lab, shirt, team}
+// (lab: the jersey as the site reads it; shirt: read the new way, see jerseys.js).
 import * as P from '../src/line_placement.js';
 import * as F from '../src/field_calibration.js';
+import {createHalfSplit, hasShirts} from './jerseys.js';
 
 export const KIND = 'player-detector tracking recording';
 
-/** Splits each look's people into teams by jersey colour again (so colour handling can be tried too). */
-export function withTeams(rec) {
+/**
+ * Splits each look's people into teams by jersey colour again (so colour handling can be tried too).
+ * jerseys: 'new' (see jerseys.js; a recording without those readings gets the old way) or 'old', as the site does.
+ */
+export function withTeams(rec, {jerseys = 'new'} = {}) {
   if (!rec.colors?.us || !rec.colors?.them) return rec;
   // following the other team: their colour is the one to follow ('us' to the tracker)
   const colors = rec.following === 'them' ? {us: rec.colors.them, them: rec.colors.us} : rec.colors;
   // as Follow does: one split learned over the point as it goes, look by look
-  const split = P.createTeamSplit(colors.us, colors.them, {size: rec.size});
+  const fresh = jerseys === 'new' && hasShirts(rec);
+  const split = (fresh ? createHalfSplit : P.createTeamSplit)(colors.us, colors.them, {size: rec.size});
   const looks = rec.looks.map(look => {
     const known = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab);
-    const teams = split.teams(known.map(([p]) => p), look.t);
+    const teams = split.teams(known.map(([p]) => fresh ? {...p, lab: p.shirt} : p), look.t);
     const team = new Array(look.people.length).fill(null);
     known.forEach(([, i], k) => { team[i] = teams[k]; });
     return {...look, people: look.people.map((p, i) => ({...p, team: team[i]}))};

@@ -266,15 +266,23 @@ Then the tracker runs over the recording again whenever something changes, in we
   matched, to try keeping the sideline out), from `TRACKING` in `src/line_placement.js`, with the score beside the
   defaults' so a change shows at once whether it's better; **Copy changed** copies them.
 
+**New jersey reading** (ticked by default, lab only for now; off reads them as the site does) changes how
+players are split into teams (`lab/jerseys.js`): grass and skin are left out of the patch a jersey is read
+from (unless a team wears yellow, orange, green or red), the line between the teams is where half of everyone
+seen on the field so far falls on each side, as it's always seven and seven, and a jersey is remembered from
+look to look only for someone standing alone. Recordings made before it have only the old readings: with their
+panorama open, **Reread jerseys** adds the new ones and keeps the marks; then save the recording.
+
 The marks' score counts, at each mark, the players it had right, on someone else, or nowhere, and of those
 wrong how many it never stopped to ask about since the mark before: those are the mistakes nobody would
 catch. **Hidden marks right** scores the tracking between marks: each mark hidden in turn, how many of its
 players the tracker had right there running forward from the mark before, and then with the fill back from
 the mark after (on the first marked point: 63 → 73 of 116).
 
-`npm run replay -- recording.json [--log] [--score-only] [--no-fill] [--until seconds] [--set name=value]` does
-the same from the command line (`scripts/replay.mjs`, over `lab/replay.js`); `--no-fill` leaves the time before
-each mark as the tracker had it; `--until` stops at that time in the video, for a point really scored before its
+`npm run replay -- recording.json [--log] [--score-only] [--no-fill] [--old-jerseys] [--until seconds]
+[--set name=value]` does the same from the command line (`scripts/replay.mjs`, over `lab/replay.js`);
+`--no-fill` leaves the time before each mark as the tracker had it; `--old-jerseys` reads the jerseys as the
+site does; `--until` stops at that time in the video, for a point really scored before its
 marked end.
 
 ### Watching the panorama
@@ -417,7 +425,7 @@ npm run release
 ```
 
 It stamps a new version on the stylesheet and every module in `src/`, in `index.html` and in the tracking
-lab's `lab/index.html` (which also stamps its own script, stylesheet and `replay.js`). `npm test` fails if a module is missing
+lab's `lab/index.html` (which also stamps its own script, stylesheet, `replay.js` and `jerseys.js`). `npm test` fails if a module is missing
 from the import map or the versions disagree. The page's own imports stay plain (`'./points_model.js'`); the
 import map sends each to its versioned address.
 
