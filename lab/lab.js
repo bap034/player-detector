@@ -1008,10 +1008,11 @@ function renderCheck(entry) {
   const last = done.last && `Last one: ${done.last.right} of the ${done.last.of} players marked were already right`;
   say('check-count', done.enough ? `✓ Enough: ${checks(done.count)}` : `${checks(done.count)}, at least ${done.more} more`);
   $('check-count').classList.toggle('enough', done.enough);
+  const stretch = `Longest stretch without a check: ${done.gap < 10 ? Math.round(done.gap * 10) / 10 : Math.round(done.gap)} s.`;
   say('check-state', lab.solving ? 'Working out the paths…'
-    : frame && unmarked.length && unmarked.length < lab.rec.players.length ? `Marked here: all but ${unmarked.map(shortOf).join(', ')}.`
-      : done.enough ? `${done.recent ? `${done.recent.right} of the last ${done.recent.of} players marked were already right. ` : ''}More checks add little; D steps through the doubts left.`
-        : `${last ? `${last}. ` : ''}Longest stretch without a check: ${Math.round(done.gap)} s.`);
+    : frame && unmarked.length && unmarked.length < lab.rec.players.length ? `Marked here: all but ${unmarked.map(shortOf).join(', ')}. ${stretch}`
+      : done.enough ? `${stretch} ${done.recent ? `${done.recent.right} of the last ${done.recent.of} players marked were already right. ` : ''}More checks add little; D steps through the doubts left.`
+        : `${stretch}${last ? ` ${last}.` : ''}`);
 }
 
 // ---- where the point ends: the tracking stops there, and the points file can take it
