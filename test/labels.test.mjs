@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {badges, byPerson, clearSpot, inkOn} from '../lab/labels.js';
+import {badges, byPerson, inkOn, place} from '../lab/labels.js';
 
 test('a badge is the number, else initials, else the place in the list, and never the same twice', () => {
   const names = new Map([['a', '11 Cody Kirk'], ['b', 'Beth Dav'], ['c', 'Bo Dunn'], ['d', 'Lupa'], ['f', 'Bob Day']]);
@@ -20,11 +20,31 @@ test('text on a badge is dark on light colours and light on dark ones', () => {
   assert.equal(inkOn('#911eb4'), '#ffffff');
 });
 
-test('a label moves clear of those already placed, but not away from everything', () => {
-  const taken = [];
-  assert.equal(clearSpot(taken, 100, 50, 30, 16, -17), 50);
-  assert.equal(clearSpot(taken, 110, 52, 30, 16, -17), 18);   // 35 still touches the first by a pixel
-  assert.equal(clearSpot(taken, 200, 50, 30, 16, -17), 50);
-  const packed = [{x: 0, y: -1000, w: 10, h: 2000}];
-  assert.equal(clearSpot(packed, 0, 5, 10, 16, 21), 5);
+const covers = (a, b, w, h) => Math.abs(a.x - b.x) < w - 1 && Math.abs(a.y - b.y) < h - 0.01;
+
+test('a label with room sits right on its player, without a line', () => {
+  assert.deepEqual(place([{x: 100, y: 50, w: 20}, {x: 160, y: 50, w: 20}], 16, 'above', 2),
+    [{x: 100, y: 32, moved: false}, {x: 160, y: 32, moved: false}]);
+  assert.deepEqual(place([{x: 100, y: 50, w: 20}], 16, 'below', 2), [{x: 100, y: 52, moved: false}]);
+  assert.deepEqual(place([], 16, 'above'), []);
+});
+
+test('in a crowd each stays near its own player, none covered, with a line if it moved', () => {
+  const players = [0, 13, 25, 33, 46, 57].map((x, i) => ({x: 100 + x, y: 50 + i * 2, w: 18}));
+  for (const side of ['above', 'below']) {
+    const at = place(players, 14, side, 2);
+    at.forEach((a, i) => {
+      for (let j = 0; j < i; j++) assert.ok(!covers(a, at[j], 18, 14), `${side} ${j} and ${i}`);
+      const near = side === 'above' ? players[i].y - (a.y + 14) : a.y - players[i].y;
+      assert.ok(Math.hypot(a.x - players[i].x, near) < 40, `${side} ${i} is ${Math.hypot(a.x - players[i].x, near)} away`);
+      assert.equal(a.moved, Math.abs(a.x - players[i].x) > 3.5 || near > 2.01);
+    });
+    assert.ok(at.some(a => !a.moved));
+  }
+});
+
+test('two marked on one spot sit side by side', () => {
+  const [a, b] = place([{x: 100, y: 50, w: 20}, {x: 100, y: 50, w: 20}], 20, 'below', 1);
+  assert.ok(!covers(a, b, 20, 20));
+  assert.ok(Math.abs(a.x - 100) <= 21 && Math.abs(b.x - 100) <= 21);
 });

@@ -8,7 +8,7 @@ import * as S from '../src/stats_import.js';
 import {detectPeople} from '../src/person_detector.js';
 import {createPanoramaStage, drawFieldLines, fieldMapBase, mapPoint, clock} from '../src/panorama_stage.js';
 import {canSkipGrass, hasShirts, shirtLab} from './jerseys.js';
-import {badges, byPerson, clearSpot, inkOn} from './labels.js';
+import {badges, byPerson, inkOn, place} from './labels.js';
 import {PATCH, covered, hasLooks, lookOf} from './looks.js';
 import {endAt, endOf, isAfter, pointOf, upToEnd, withEnd} from './point_end.js';
 import {createSolver, nextCheck, solved} from './solver.js';
@@ -672,22 +672,6 @@ function ignored(person) {
   return Math.max(-person.x, person.x - size.length, -person.y, person.y - size.width) > edge;
 }
 
-const tags = [];   // the labels drawn so far, so the next ones keep clear of them
-
-/** Where a tag goes above a box: clear of the others, with a line down to its box if that moved it. */
-function above(ctx, at, w, color) {
-  const top = clearSpot(tags, at.x, at.y - 20, w, 16, -17);
-  if (top < at.y - 20) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(at.x, top + 16);
-    ctx.lineTo(at.x, at.y);
-    ctx.stroke();
-  }
-  return {x: at.x, y: top + 20};
-}
-
 function drawOverlay(ctx, stage) {
   const here = look();
   if (!here || !lab.rec) return;
@@ -703,91 +687,95 @@ function drawOverlay(ctx, stage) {
     ctx.setLineDash([]);
   }
   const entry = resultAt(here.t);
-  tags.length = 0;
+  const tags = [];
+  const boxOf = ({box: b}) => ({...stage.toScreen(b.x, b.y), w: b.w * stage.view.scale, h: b.h * stage.view.scale});
   const sureOf = new Set((lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6)?.players ?? []).map(p => p.player_id));   // marked here: no doubt
   for (const [index, ids] of byPerson(entry?.placed ?? new Map(), lab.rec.players)) {
     const person = here.people[index];
+    const at = stage.toScreen(person.u, person.box.y), box = boxOf(person);
     if (ids.length > 1) {   // several on one box: one tag, a piece for each
-      pieces(ctx, stage.toScreen(person.u, person.box.y), ids.map(id => ({text: badgeOf(id) + (entry.placed.get(id).doubt && !sureOf.has(id) ? '?' : ''), color: colorOf(id)})));
+      tags.push({at, box, parts: ids.map(id => ({text: badgeOf(id) + (entry.placed.get(id).doubt && !sureOf.has(id) ? '?' : ''), color: colorOf(id)}))});
       continue;
     }
-    const [id] = ids, at = entry.placed.get(id);
-    const how = at.faint ? ' (faint)' : at.shared ? ' (shared)' : at.behind ? ' (behind)' : at.filled ? ' ↶' : at.doubt && !sureOf.has(id) ? ' ?' : '';
-    tag(ctx, stage.toScreen(person.u, person.box.y), shortOf(id) + how, colorOf(id), false);
+    const [id] = ids, mine = entry.placed.get(id);
+    const how = mine.faint ? ' (faint)' : mine.shared ? ' (shared)' : mine.behind ? ' (behind)' : mine.filled ? ' ↶' : mine.doubt && !sureOf.has(id) ? ' ?' : '';
+    tags.push({at, box, parts: [{text: shortOf(id) + how, color: colorOf(id)}]});
   }
   for (const [id, spot] of entry?.coasting ?? []) {
     const p = F.fieldToPixel(lab.rec.fit, spot);
-    if (p) tag(ctx, stage.toScreen(p.u, p.v - 40), shortOf(id) + '?', colorOf(id), true);
+    if (p) tags.push({at: stage.toScreen(p.u, p.v - 40), parts: [{text: shortOf(id) + '?', color: colorOf(id)}], hollow: true});
   }
-  const marked = lab.rec.frames.find(frame => Math.abs(frame.time_s - here.t) < 1e-6);
+  drawTags(ctx, tags);
   // marks: who was marked, in a green ring at their feet; those marked on one spot side by side
-  const spots = new Map();
-  for (const player of marked?.players ?? []) {
-    const spot = `${player.u},${player.v}`;
-    spots.set(spot, [...(spots.get(spot) ?? []), player]);
-  }
-  const order = player => lab.rec.players.indexOf(player.player_id);
-  for (const group of spots.values()) {
-    const p = stage.toScreen(group[0].u, group[0].v);
-    const top = clearSpot(tags, p.x, p.y, group.length * 21, 21, 21);
-    group.sort((a, b) => order(a) - order(b)).forEach((player, i) => {
-      ring(ctx, p.x + (i - (group.length - 1) / 2) * 21, top + 10, badgeOf(player.player_id), colorOf(player.player_id));
-    });
-  }
+  const marked = lab.rec.frames.find(frame => Math.abs(frame.time_s - here.t) < 1e-6);
+  drawRings(ctx, lab.rec.players.flatMap(id => (marked?.players ?? []).filter(p => p.player_id === id))
+    .map(p => ({at: stage.toScreen(p.u, p.v), box: here.people.filter(q => Math.hypot(q.u - p.u, q.v - p.v) < 0.1).map(boxOf)[0], text: badgeOf(p.player_id), color: colorOf(p.player_id)})));
 }
 
-/** A mark: the player's colour and badge in a green ring. */
-function ring(ctx, x, y, text, color) {
+/** A line from a label that had to move to the player it's for. */
+function leader(ctx, from, to, color) {
   ctx.beginPath();
-  ctx.arc(x, y, 9, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = '#57c78a';
+  ctx.moveTo(from.x, from.y);
+  ctx.lineTo(to.x, to.y);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
   ctx.stroke();
-  ctx.font = `700 ${text.length > 2 ? 8 : 10}px system-ui, sans-serif`;
-  ctx.fillStyle = inkOn(color);
-  ctx.textAlign = 'center';
-  ctx.fillText(text, x, y + 3.5);
-  ctx.textAlign = 'start';
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = color;
+  ctx.stroke();
 }
 
-/** One tag for players sharing a box: each one's badge on their colour, outlined together. */
-function pieces(ctx, at, list) {
-  ctx.font = '700 11px system-ui, sans-serif';
-  const widths = list.map(({text}) => Math.max(18, ctx.measureText(text).width + 8));
-  const all = widths.reduce((a, b) => a + b, 0);
-  at = above(ctx, at, all, '#ffffff');
-  let x = at.x - all / 2;
-  ctx.textAlign = 'center';
-  list.forEach(({text, color}, i) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, at.y - 20, widths[i], 16);
-    ctx.fillStyle = inkOn(color);
-    ctx.fillText(text, x + widths[i] / 2, at.y - 8);
-    x += widths[i];
+const TAG = 14, RING = 19;
+
+/** Name tags above their boxes ({at: the box's top middle, parts: [{text, color}], hollow}). */
+function drawTags(ctx, tags) {
+  ctx.font = '600 11px system-ui, sans-serif';
+  for (const t of tags) {
+    t.widths = t.parts.map(({text}) => Math.max(t.parts.length > 1 ? 16 : 0, ctx.measureText(text).width + 5));
+    t.w = t.widths.reduce((a, b) => a + b, 0);
+  }
+  const spots = place(tags.map(t => ({x: t.at.x, y: t.at.y, w: t.w, box: t.box})), TAG, 'above');
+  tags.forEach((t, i) => spots[i].moved && leader(ctx, {x: spots[i].x, y: spots[i].y + TAG}, t.at, t.parts[0].color));
+  tags.forEach((t, i) => {
+    const y = spots[i].y;
+    let x = spots[i].x - t.w / 2;
+    t.parts.forEach(({text, color}, k) => {
+      ctx.fillStyle = t.hollow ? 'rgba(0,0,0,0.5)' : color;
+      ctx.fillRect(x, y, t.widths[k], TAG);
+      ctx.fillStyle = t.hollow ? color : inkOn(color);
+      ctx.textAlign = 'center';
+      ctx.fillText(text, x + t.widths[k] / 2, y + 11);
+      x += t.widths[k];
+    });
+    if (t.hollow || t.parts.length > 1) {
+      ctx.lineWidth = t.hollow ? 1 : 1.5;
+      ctx.strokeStyle = t.hollow ? t.parts[0].color : '#ffffff';
+      ctx.setLineDash(t.hollow ? [3, 2] : []);
+      ctx.strokeRect(spots[i].x - t.w / 2, y, t.w, TAG);
+      ctx.setLineDash([]);
+    }
   });
   ctx.textAlign = 'start';
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = '#ffffff';
-  ctx.strokeRect(at.x - all / 2, at.y - 20, all, 16);
 }
 
-function tag(ctx, at, text, color, hollow) {
-  ctx.font = '600 12px system-ui, sans-serif';
-  const w = ctx.measureText(text).width + 8;
-  at = above(ctx, at, w, color);
-  ctx.fillStyle = hollow ? 'rgba(0,0,0,0.5)' : color;
-  ctx.fillRect(at.x - w / 2, at.y - 20, w, 16);
-  if (hollow) {
-    ctx.strokeStyle = color;
-    ctx.setLineDash([3, 2]);
-    ctx.strokeRect(at.x - w / 2, at.y - 20, w, 16);
-    ctx.setLineDash([]);
-  }
-  ctx.fillStyle = hollow ? color : inkOn(color);
-  ctx.textAlign = 'center';
-  ctx.fillText(text, at.x, at.y - 8);
+/** Marks: each player's badge on their colour in a green ring, under their feet ({at, text, color}). */
+function drawRings(ctx, rings) {
+  const spots = place(rings.map(r => ({x: r.at.x, y: r.at.y, w: RING, box: r.box})), RING, 'below', 1);
+  rings.forEach((r, i) => spots[i].moved && leader(ctx, {x: spots[i].x, y: spots[i].y + 2}, r.at, r.color));
+  rings.forEach(({text, color}, i) => {
+    const x = spots[i].x, y = spots[i].y + RING / 2;
+    ctx.beginPath();
+    ctx.arc(x, y, RING / 2 - 1, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#57c78a';
+    ctx.stroke();
+    ctx.font = `700 ${text.length > 2 ? 8 : 10}px system-ui, sans-serif`;
+    ctx.fillStyle = inkOn(color);
+    ctx.textAlign = 'center';
+    ctx.fillText(text, x, y + 3.5);
+  });
   ctx.textAlign = 'start';
 }
 
@@ -1280,14 +1268,32 @@ function renderMap(here) {
     if (trail.length > 1) svg += `<polyline style="pointer-events:none" fill="none" stroke="${colorOf(id)}" stroke-width="0.6" points="${trail.map(p => `${p.x},${p.y}`).join(' ')}"/>`;
   }
   const entry = resultAt(here.t);
-  for (const [index, ids] of byPerson(entry?.placed ?? new Map(), lab.rec.players)) {
-    const m = mapPoint(size, here.people[index]);
+  const wideOf = text => text.length * 2 + 1.4;
+  const groups = [...byPerson(entry?.placed ?? new Map(), lab.rec.players)].map(([index, ids]) => {
+    const texts = ids.map(id => (ids.length > 1 ? badgeOf(id) : shortOf(id)));
+    return {index, ids, texts, m: mapPoint(size, here.people[index]), w: texts.reduce((sum, text) => sum + wideOf(text), 0)};
+  });
+  // names as close to their dots as they can be, as in the picture; the lines go under the dots
+  const names = place(groups.map(g => ({x: g.m.x, y: g.m.y - 2.4, w: g.w, box: {x: g.m.x - 2, y: g.m.y - 2, w: 4, h: 4}})), 4, 'above', 0.4);
+  groups.forEach((g, i) => {
+    if (names[i].moved) svg += `<line style="pointer-events:none" x1="${names[i].x}" y1="${names[i].y + 3.8}" x2="${g.m.x}" y2="${g.m.y}" stroke="${colorOf(g.ids[0])}" stroke-width="0.5"/>`;
+  });
+  let texts = '';   // over every dot
+  groups.forEach(({index, ids, texts: words, m, w}, n) => {
     // sharing: a dot each, overlapping, and their badges in their colours
     const x = i => m.x + (i - (ids.length - 1) / 2) * 2.6;
     svg += `<g class="player" data-person="${index}" style="cursor:pointer">` +
-      ids.map((id, i) => `<circle cx="${x(i)}" cy="${m.y}" r="2.4" style="fill:${colorOf(id)}"/>`).join('') +
-      `<text x="${m.x}" y="${m.y - 3}">${ids.map(id => `<tspan style="fill:${colorOf(id)}">${escape(ids.length > 1 ? badgeOf(id) : shortOf(id))}</tspan>`).join('<tspan style="fill:#cfd6df">+</tspan>')}</text></g>`;
-  }
+      ids.map((id, i) => `<circle cx="${x(i)}" cy="${m.y}" r="2.4" style="fill:${colorOf(id)}"/>`).join('') + '</g>';
+    // the same coloured tags as in the picture: a dark name can't be read on the grass
+    let left = names[n].x - w / 2;
+    ids.forEach((id, i) => {
+      const wide = wideOf(words[i]);
+      texts += `<g style="pointer-events:none"><rect x="${left}" y="${names[n].y}" width="${wide}" height="4" fill="${colorOf(id)}"/>` +
+        `<text x="${left + wide / 2}" y="${names[n].y + 3.2}" style="font-size:3.2px;font-weight:700;fill:${inkOn(colorOf(id))}">${escape(words[i])}</text></g>`;
+      left += wide;
+    });
+  });
+  svg += texts;
   for (const [id, spot] of entry?.coasting ?? []) {
     const m = mapPoint(size, spot);
     svg += `<circle style="pointer-events:none" cx="${m.x}" cy="${m.y}" r="2.4" fill="none" stroke="${colorOf(id)}" stroke-dasharray="1 0.7" stroke-width="0.6"/>`;
