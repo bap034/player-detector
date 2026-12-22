@@ -294,6 +294,18 @@ jersey reading in both:
 | 20 s | 70 / 25 | 86 / 9 |
 | 30 s | 64 / 31 | 85 / 11 |
 
+Each player has a colour and a badge (their number, else their initials) used everywhere (`lab/labels.js`): a
+mark is that badge in a green ring at their feet, players sharing a box share one tag with a piece for each, and
+the list under the map says who shares with whom and who's missing. The keys are listed under the picture
+(`?` hides or shows them).
+
+**Point ends here** (`x`) marks the look on screen as the end of the point (`lab/point_end.js`): nobody is
+tracked, scored or suggested as a check after it, when both teams walk on. Later looks and marks stay in the
+recording, so **Undo end** brings them back. The end is kept in the recording (save it); **Update points file**
+also puts it in the points export you opened, as an end you marked rather than an estimate. The site keeps its
+own copy of the points in the browser, so it takes the new end only when that file is imported there (Import
+points, which replaces the points it has). An end already marked in the points file is used by itself.
+
 Tried on the same point and left out, as they didn't help: following all 14 players, 8 looks a second instead of 4,
 and checks placed where the tracking looked doubtful instead of evenly.
 

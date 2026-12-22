@@ -6,37 +6,39 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612220432">
-<link rel="stylesheet" href="lab.css?v=202612220432">
+<link rel="stylesheet" href="../src/style.css?v=202612220537">
+<link rel="stylesheet" href="lab.css?v=202612220537">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612220432",
-    "../src/clips.js": "../src/clips.js?v=202612220432",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612220432",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612220432",
-    "../src/detection.js": "../src/detection.js?v=202612220432",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612220432",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612220432",
-    "../src/game_view.js": "../src/game_view.js?v=202612220432",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612220432",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612220432",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612220432",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612220432",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612220432",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612220432",
-    "../src/points_model.js": "../src/points_model.js?v=202612220432",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612220432",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612220432",
-    "../src/scanner.js": "../src/scanner.js?v=202612220432",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612220432",
-    "../src/zip.js": "../src/zip.js?v=202612220432",
-    "./jerseys.js": "./jerseys.js?v=202612220432",
-    "./looks.js": "./looks.js?v=202612220432",
-    "./replay.js": "./replay.js?v=202612220432",
-    "./solver.js": "./solver.js?v=202612220432"
+    "../src/app.js": "../src/app.js?v=202612220537",
+    "../src/clips.js": "../src/clips.js?v=202612220537",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612220537",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612220537",
+    "../src/detection.js": "../src/detection.js?v=202612220537",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612220537",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612220537",
+    "../src/game_view.js": "../src/game_view.js?v=202612220537",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612220537",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612220537",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612220537",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612220537",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612220537",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612220537",
+    "../src/points_model.js": "../src/points_model.js?v=202612220537",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612220537",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612220537",
+    "../src/scanner.js": "../src/scanner.js?v=202612220537",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612220537",
+    "../src/zip.js": "../src/zip.js?v=202612220537",
+    "./jerseys.js": "./jerseys.js?v=202612220537",
+    "./labels.js": "./labels.js?v=202612220537",
+    "./looks.js": "./looks.js?v=202612220537",
+    "./point_end.js": "./point_end.js?v=202612220537",
+    "./replay.js": "./replay.js?v=202612220537",
+    "./solver.js": "./solver.js?v=202612220537"
   }
 }</script>
-<script type="module" src="lab.js?v=202612220432"></script>
+<script type="module" src="lab.js?v=202612220537"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -95,13 +97,10 @@
 
     <li id="step-review" class="lab-step">
       <h2><span class="n">3</span> Check the tracking</h2>
-      <p class="muted">Play it (space) or step through it (← →, ⇧ for a second at a time; A and D for the previous or next stop or doubt). Each tag shows who the tracker
-        thinks that person is. Quickest way to a good result: <b>Next check</b> (C), put anyone wrong right, then
-        <b>Everyone's right</b> (E), four to six times. Faded grey boxes are too far past the lines for the tracker to use (the setting
-        <code>edge</code>). Where it's wrong, click the person, in the picture or on the map, and pick who it really is
-        from the list that pops up (or press 1–9): that marks it, and the score counts it. The events list every stop and every
-        impossible jump; click one to go there. Change a setting and the whole point reruns at once, scored against the
-        defaults.</p>
+      <p class="muted">Each tag shows who the tracker thinks that person is. Quickest way to a good result: <b>Next check</b>,
+        put anyone wrong right, then <b>Everyone's right</b>, four to six times. To put someone right, click them in the
+        picture or on the map and pick who it really is. At the goal, <b>Point ends here</b> stops the tracking there.
+        Faded grey boxes are too far past the lines to be used. The keys are listed under the picture.</p>
       <p id="review-wait" class="muted">Waiting for a recording (step 2, or open one in step 1).</p>
     </li>
   </ol>
@@ -125,10 +124,38 @@
         <button id="all-right" title="Marks everyone where they're shown at this look (E)">Everyone's right</button>
         <span id="check-state" class="muted"></span>
       </p>
+      <p class="lab-row lab-check">
+        <button id="end-here" title="The point is over at this look: nobody is tracked after it (X)">Point ends here</button>
+        <button id="end-undo" hidden title="Track to the end of the recording again">Undo end</button>
+        <button id="update-points" hidden title="Puts this end in the points file you opened">Update points file</button>
+        <span id="end-state" class="muted"></span>
+      </p>
       <p id="look-state" class="muted"></p>
+      <details id="keys" class="lab-keys" open>
+        <summary>Keyboard shortcuts <kbd>?</kbd></summary>
+        <div>
+          <dl><dt>Move</dt>
+            <dd><kbd>space</kbd> play or pause</dd>
+            <dd><kbd>←</kbd> <kbd>→</kbd> one look back or on</dd>
+            <dd><kbd>⇧</kbd> + <kbd>←</kbd> <kbd>→</kbd> one second</dd>
+            <dd><kbd>A</kbd> <kbd>D</kbd> previous or next stop or doubt</dd></dl>
+          <dl><dt>Check</dt>
+            <dd><kbd>C</kbd> next check</dd>
+            <dd><kbd>E</kbd> everyone's right</dd>
+            <dd><kbd>X</kbd> point ends here</dd></dl>
+          <dl><dt>Who is this? <span>(after clicking someone)</span></dt>
+            <dd><kbd>1</kbd>–<kbd>9</kbd> pick that player</dd>
+            <dd><kbd>↑</kbd> <kbd>↓</kbd> <kbd>enter</kbd> choose from the list</dd>
+            <dd><kbd>esc</kbd> close</dd></dl>
+        </div>
+      </details>
     </div>
     <aside class="lab-side">
       <svg id="map" class="field-map" viewBox="-6 -8 122 58" aria-label="The field from above, with each player's path"></svg>
+      <h2>Players <span class="muted">click someone to mark who they are</span></h2>
+      <p id="name-hint" class="lab-note" hidden>The names come from the stats, in no particular order at the start. Go to
+        the first look and click each player where they stand, picking their name.</p>
+      <ol id="players" class="pick-list"></ol>
       <h2>Score</h2>
       <div id="score"></div>
       <label class="muted"><input type="checkbox" id="solve" checked> Work out the whole point at once, using what comes after too (tags with ? are doubtful); off: look by look, as the site does</label>
@@ -137,10 +164,6 @@
       <label class="muted"><input type="checkbox" id="new-jerseys" checked> New jersey reading: leaves out grass, and expects seven and seven; off: as the site does</label>
       <p id="jersey-hint" class="lab-note" hidden>This recording is missing the newer jersey readings or what
         each player looks like. Open its panorama and click <b>Reread players</b> in step 2 to add them, then save it. Your marks stay.</p>
-      <h2>Players <span class="muted">click someone in the picture or on the map and pick their name; two standing as one can share a box</span></h2>
-      <p id="name-hint" class="lab-note" hidden>The names come from the stats, in no particular order at the start. Go to
-        the first look and click each player where they stand, picking their name.</p>
-      <ol id="players" class="pick-list"></ol>
       <h2>Events</h2>
       <ol id="events"></ol>
       <h2>Settings <button id="reset">Reset</button> <button id="copy">Copy changed</button></h2>

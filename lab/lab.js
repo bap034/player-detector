@@ -8,7 +8,9 @@ import * as S from '../src/stats_import.js';
 import {detectPeople} from '../src/person_detector.js';
 import {createPanoramaStage, drawFieldLines, fieldMapBase, mapPoint, clock} from '../src/panorama_stage.js';
 import {canSkipGrass, hasShirts, shirtLab} from './jerseys.js';
+import {badges, byPerson, clearSpot, inkOn} from './labels.js';
 import {PATCH, covered, hasLooks, lookOf} from './looks.js';
+import {endAt, endOf, isAfter, pointOf, upToEnd, withEnd} from './point_end.js';
 import {createSolver, nextCheck, solved} from './solver.js';
 import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
 
@@ -21,7 +23,7 @@ const r2 = value => Math.round(value * 100) / 100;
 
 const lab = {
   doc: null, panorama: null, stage: null, games: [], names: new Map(),
-  rec: null, teamed: null, result: null, base: null, options: {},
+  pointsData: null, pointsHandle: null, rec: null, teamed: null, tracked: null, result: null, base: null, options: {},
   index: 0, selected: null, recording: null, rereading: null, solver: null, solving: null, playing: null, recHandle: null,
 };
 
@@ -96,11 +98,14 @@ async function openFiles(list) {
 }
 
 const LOAD = {
-  points(file, data) {
+  points(file, data, handle) {
     const doc = M.fromExport(data);
     if (!doc.field) throw Error('it has no field corners: mark the field in the site first, then Export JSON');
     lab.doc = doc;
+    lab.pointsData = data;
+    lab.pointsHandle = handle ?? null;
     fillPoints();
+    if (lab.rec && takeMarkedEnd()) prepare();
   },
   stats(file, data) {
     const stats = S.readStats(data);
@@ -479,6 +484,10 @@ async function saveRecording() {
     if (error.name === 'AbortError') return;
     say('record-state', `Couldn't save there (${error.message}): downloading it instead.`);
   }
+  download(text, name);
+}
+
+function download(text, name) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
   link.download = name;
@@ -552,8 +561,8 @@ function prepare() {
   lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
   nameFromStats();
   showTeams();
-  lab.teamed = splitNow();
-  lab.solver = null;
+  takeMarkedEnd();
+  resetTracked();
   lab.index = 0;
   // the first player still to place, if any (not found at the start), else the first
   const started = new Set(lab.rec.frames[0]?.players.map(p => p.player_id));
@@ -564,11 +573,17 @@ function prepare() {
 
 const splitNow = () => withTeams(lab.rec, {jerseys: $('new-jerseys').checked ? 'new' : 'old'});
 
+/** Everyone seen, in teams; and what is tracked: the same up to the point's end. */
+function resetTracked() {
+  lab.teamed = splitNow();
+  lab.tracked = upToEnd(lab.teamed);
+  lab.solver = null;
+}
+
 /** The jerseys split into teams again, staying at the same look. */
 function resplit() {
   if (!lab.rec) return;
-  lab.teamed = splitNow();
-  lab.solver = null;
+  resetTracked();
   rerun();
 }
 
@@ -576,10 +591,11 @@ $('new-jerseys').addEventListener('change', resplit);
 
 function rerun() {
   if (!lab.teamed) return;
+  lab.tracked.frames = upToEnd(lab.rec).frames;
   const correct = $('correct').checked, fill = $('fill').checked;
   try {
-    lab.result = replay(lab.teamed, lab.options, {correct, fill});
-    lab.base = Object.keys(lab.options).length ? replay(lab.teamed, {}, {correct, fill}) : null;
+    lab.result = replay(lab.tracked, lab.options, {correct, fill});
+    lab.base = Object.keys(lab.options).length ? replay(lab.tracked, {}, {correct, fill}) : null;
   } catch (error) {
     lab.result = null;
     say('look-state', error.message);
@@ -593,10 +609,10 @@ function rerun() {
 function solveNow() {
   lab.solving = null;
   try {
-    lab.solver ??= createSolver(lab.teamed);
-    const frames = $('correct').checked ? lab.rec.frames : lab.rec.frames.slice(0, 1);
-    lab.result = solved(lab.teamed, lab.result, lab.solver, frames);
-    scoreHidden(lab.result, lab.solver.hidden(lab.rec.frames));
+    lab.solver ??= createSolver(lab.tracked);
+    const frames = $('correct').checked ? lab.tracked.frames : lab.tracked.frames.slice(0, 1);
+    lab.result = solved(lab.tracked, lab.result, lab.solver, frames);
+    scoreHidden(lab.result, lab.solver.hidden(lab.tracked.frames));
   } catch (error) {
     say('look-state', `The whole-point tracking failed: ${error.message}`);
     return;
@@ -643,13 +659,33 @@ new ResizeObserver(() => lab.stage?.fitView()).observe($('stage'));
 const look = () => lab.teamed?.looks[lab.index] ?? null;
 const resultAt = t => lab.result?.looks.find(entry => Math.abs(entry.t - t) < 1e-6) ?? null;
 const colorOf = id => COLORS[Math.max(0, lab.rec.players.indexOf(id)) % COLORS.length];
-const nameOf = id => lab.names.get(String(id)) ?? String(id);
-const shortOf = id => (lab.names.get(String(id)) ?? String(id)).split(' ')[0];
+// without the stats a player is only an id: their place in the list reads better
+const nameOf = id => lab.names.get(String(id)) ?? (String(id).length > 8 ? `Player ${lab.rec.players.indexOf(id) + 1}` : String(id));
+const shortOf = id => (lab.names.has(String(id)) ? nameOf(id).split(' ')[0] : nameOf(id));
+const badgeOf = id => badges(lab.rec.players, lab.names).get(id) ?? '?';
+const plainName = id => (nameOf(id).startsWith(`${badgeOf(id)} `) ? nameOf(id).slice(badgeOf(id).length + 1) : nameOf(id));   // beside a badge with the number
+const chip = id => `<span class="chip" style="background:${colorOf(id)};color:${inkOn(colorOf(id))}">${escape(badgeOf(id))}</span>`;
 
 /** Too far past the field's lines for the tracker to use (the benches, the observers): drawn faded. */
 function ignored(person) {
   const edge = lab.options.edge ?? P.TRACKING.edge, size = lab.rec.size;
   return Math.max(-person.x, person.x - size.length, -person.y, person.y - size.width) > edge;
+}
+
+const tags = [];   // the labels drawn so far, so the next ones keep clear of them
+
+/** Where a tag goes above a box: clear of the others, with a line down to its box if that moved it. */
+function above(ctx, at, w, color) {
+  const top = clearSpot(tags, at.x, at.y - 20, w, 16, -17);
+  if (top < at.y - 20) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(at.x, top + 16);
+    ctx.lineTo(at.x, at.y);
+    ctx.stroke();
+  }
+  return {x: at.x, y: top + 20};
 }
 
 function drawOverlay(ctx, stage) {
@@ -667,9 +703,16 @@ function drawOverlay(ctx, stage) {
     ctx.setLineDash([]);
   }
   const entry = resultAt(here.t);
-  for (const [id, at] of entry?.placed ?? []) {
-    const person = here.people[at.index];
-    const how = at.faint ? ' (faint)' : at.shared ? ' (shared)' : at.behind ? ' (behind)' : at.filled ? ' ↶' : at.doubt ? ' ?' : '';
+  tags.length = 0;
+  const sureOf = new Set((lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6)?.players ?? []).map(p => p.player_id));   // marked here: no doubt
+  for (const [index, ids] of byPerson(entry?.placed ?? new Map(), lab.rec.players)) {
+    const person = here.people[index];
+    if (ids.length > 1) {   // several on one box: one tag, a piece for each
+      pieces(ctx, stage.toScreen(person.u, person.box.y), ids.map(id => ({text: badgeOf(id) + (entry.placed.get(id).doubt && !sureOf.has(id) ? '?' : ''), color: colorOf(id)})));
+      continue;
+    }
+    const [id] = ids, at = entry.placed.get(id);
+    const how = at.faint ? ' (faint)' : at.shared ? ' (shared)' : at.behind ? ' (behind)' : at.filled ? ' ↶' : at.doubt && !sureOf.has(id) ? ' ?' : '';
     tag(ctx, stage.toScreen(person.u, person.box.y), shortOf(id) + how, colorOf(id), false);
   }
   for (const [id, spot] of entry?.coasting ?? []) {
@@ -677,19 +720,63 @@ function drawOverlay(ctx, stage) {
     if (p) tag(ctx, stage.toScreen(p.u, p.v - 40), shortOf(id) + '?', colorOf(id), true);
   }
   const marked = lab.rec.frames.find(frame => Math.abs(frame.time_s - here.t) < 1e-6);
+  // marks: who was marked, in a green ring at their feet; those marked on one spot side by side
+  const spots = new Map();
   for (const player of marked?.players ?? []) {
-    const p = stage.toScreen(player.u, player.v);
-    ctx.strokeStyle = '#57c78a';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
-    ctx.stroke();
+    const spot = `${player.u},${player.v}`;
+    spots.set(spot, [...(spots.get(spot) ?? []), player]);
   }
+  const order = player => lab.rec.players.indexOf(player.player_id);
+  for (const group of spots.values()) {
+    const p = stage.toScreen(group[0].u, group[0].v);
+    const top = clearSpot(tags, p.x, p.y, group.length * 21, 21, 21);
+    group.sort((a, b) => order(a) - order(b)).forEach((player, i) => {
+      ring(ctx, p.x + (i - (group.length - 1) / 2) * 21, top + 10, badgeOf(player.player_id), colorOf(player.player_id));
+    });
+  }
+}
+
+/** A mark: the player's colour and badge in a green ring. */
+function ring(ctx, x, y, text, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, 9, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#57c78a';
+  ctx.stroke();
+  ctx.font = `700 ${text.length > 2 ? 8 : 10}px system-ui, sans-serif`;
+  ctx.fillStyle = inkOn(color);
+  ctx.textAlign = 'center';
+  ctx.fillText(text, x, y + 3.5);
+  ctx.textAlign = 'start';
+}
+
+/** One tag for players sharing a box: each one's badge on their colour, outlined together. */
+function pieces(ctx, at, list) {
+  ctx.font = '700 11px system-ui, sans-serif';
+  const widths = list.map(({text}) => Math.max(18, ctx.measureText(text).width + 8));
+  const all = widths.reduce((a, b) => a + b, 0);
+  at = above(ctx, at, all, '#ffffff');
+  let x = at.x - all / 2;
+  ctx.textAlign = 'center';
+  list.forEach(({text, color}, i) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, at.y - 20, widths[i], 16);
+    ctx.fillStyle = inkOn(color);
+    ctx.fillText(text, x + widths[i] / 2, at.y - 8);
+    x += widths[i];
+  });
+  ctx.textAlign = 'start';
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#ffffff';
+  ctx.strokeRect(at.x - all / 2, at.y - 20, all, 16);
 }
 
 function tag(ctx, at, text, color, hollow) {
   ctx.font = '600 12px system-ui, sans-serif';
   const w = ctx.measureText(text).width + 8;
+  at = above(ctx, at, w, color);
   ctx.fillStyle = hollow ? 'rgba(0,0,0,0.5)' : color;
   ctx.fillRect(at.x - w / 2, at.y - 20, w, 16);
   if (hollow) {
@@ -698,7 +785,7 @@ function tag(ctx, at, text, color, hollow) {
     ctx.strokeRect(at.x - w / 2, at.y - 20, w, 16);
     ctx.setLineDash([]);
   }
-  ctx.fillStyle = hollow ? color : '#0b0d10';
+  ctx.fillStyle = hollow ? color : inkOn(color);
   ctx.textAlign = 'center';
   ctx.fillText(text, at.x, at.y - 8);
   ctx.textAlign = 'start';
@@ -721,7 +808,6 @@ function mark(u, v, id = lab.selected) {
   frame.players = frame.players.filter(p => p.player_id !== id).concat({player_id: id, ...spot});
   lab.rec.picked = false;
   if (frame === lab.rec.frames[0]) lab.rec.startChecked = true;
-  lab.teamed.frames = lab.rec.frames;
   // the next one to suggest: the first not marked here yet
   const done = new Set(frame.players.map(p => p.player_id));
   lab.selected = lab.rec.players.find(p => !done.has(p)) ?? id;
@@ -743,6 +829,7 @@ const who = {u: 0, v: 0, ids: [], at: 0};
 function askWho(u, v, x, y) {
   const here = look();
   if (!here || !lab.rec) return;
+  if (isAfter(lab.rec, here.t)) return say('check-state', 'This is after the point\'s end: nobody is tracked here.');
   if (lab.playing) togglePlay();
   const people = here.people;
   const person = P.personAt(people, u, v);
@@ -762,8 +849,8 @@ function askWho(u, v, x, y) {
       const notes = [markedHere.has(id) ? 'marked here · pick to undo' : '', guess.has(id) ? 'tracker' : '',
         markedElse.has(id) ? 'marked elsewhere' : ''].filter(Boolean).join(' · ');
       return `<button type="button" data-i="${i}" class="${markedHere.has(id) ? 'here' : ''}">` +
-        `<span class="key">${i < 9 ? i + 1 : ''}</span><span class="dot" style="background:${colorOf(id)}"></span>` +
-        `<span class="name">${escape(nameOf(id))}</span><span class="note">${notes}</span></button>`;
+        `<span class="key">${i < 9 ? i + 1 : ''}</span>${chip(id)}` +
+        `<span class="name">${escape(plainName(id))}</span><span class="note">${notes}</span></button>`;
     }).join('');
   pop.hidden = false;
   const w = pop.offsetWidth, h = pop.offsetHeight;
@@ -824,7 +911,6 @@ function unmark(id) {
   frame.players = frame.players.filter(p => p.player_id !== id);
   lab.rec.picked = false;
   if (!frame.players.length && frame !== lab.rec.frames[0]) lab.rec.frames.splice(lab.rec.frames.indexOf(frame), 1);
-  lab.teamed.frames = lab.rec.frames;
   rerun();
 }
 
@@ -859,7 +945,9 @@ function togglePlay() {
     lab.playing = null;
   } else if (lab.teamed) {
     lab.playing = setInterval(() => {
-      if (lab.index >= lab.teamed.looks.length - 1) return togglePlay();
+      const next = lab.teamed.looks[lab.index + 1];
+      // stops at the point's end; played from after it, it goes on
+      if (!next || (isAfter(lab.rec, next.t) && !isAfter(lab.rec, look().t))) return togglePlay();
       goTo(lab.index + 1);
     }, STEP * 1000);
   }
@@ -895,7 +983,6 @@ function confirmAll() {
     lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
   }
   lab.rec.picked = false;
-  lab.teamed.frames = lab.rec.frames;
   rerun();
 }
 
@@ -910,14 +997,97 @@ function renderCheck(entry) {
       : next ? `Longest stretch without a check: ${Math.round(next.gap)} s${next.gap <= 15 ? ' (short enough: more checks add little)' : ''}.` : '');
 }
 
+// ---- where the point ends: the tracking stops there, and the points file can take it
+
+$('end-here').addEventListener('click', endHere);
+$('end-undo').addEventListener('click', () => setEnd(null));
+$('update-points').addEventListener('click', updatePoints);
+
+function endHere() {
+  if (look()) setEnd(look().t);
+}
+
+function setEnd(t) {
+  if (lab.playing) togglePlay();
+  try {
+    lab.rec = endAt(lab.rec, t);
+  } catch (error) {
+    return say('end-state', error.message);
+  }
+  lab.tracked = upToEnd(lab.teamed = {...lab.teamed, point: lab.rec.point});
+  lab.solver = null;
+  rerun();
+}
+
+/** An end marked in the site is used for a recording that has none marked here. True if it changed. */
+function takeMarkedEnd() {
+  const point = pointOf(lab.doc?.points, lab.rec);
+  if (!point || point.end_s == null || point.end_estimated || lab.rec.point.end_marked) return false;
+  if (point.end_s === endOf(lab.rec) || point.end_s < lab.rec.frames[0].time_s + 1) return false;
+  lab.rec = {...lab.rec, point: {...lab.rec.point, end_s: point.end_s}};
+  return true;
+}
+
+/** The end marked here, if the open points file has another for this point: {point, end_s}, or null. */
+function endToSave() {
+  const point = lab.rec?.point?.end_marked && pointOf(lab.pointsData?.points, lab.rec);
+  return point && (point.end_s !== lab.rec.point.end_s || point.end_estimated) ? {point, end_s: lab.rec.point.end_s} : null;
+}
+
+/** Puts the new end in the points file: over the one opened where the browser allows, else as a download. */
+async function updatePoints() {
+  const change = endToSave();
+  if (!change) return;
+  try {
+    // the file as it is now: it may have been exported again since it was opened
+    const handle = lab.pointsHandle && (await lab.pointsHandle.requestPermission({mode: 'readwrite'})) === 'granted' ? lab.pointsHandle : null;
+    const now = handle ? JSON.parse(await (await handle.getFile()).text()) : lab.pointsData;
+    const data = withEnd(now, change.point.start_s, change.end_s);
+    const doc = M.fromExport(data);
+    const text = JSON.stringify(data, null, 2);
+    if (handle) {
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+    } else download(text, opened.points ?? 'points.json');
+    lab.pointsData = data;
+    lab.doc = doc;
+    const picked = $('point').selectedIndex;
+    fillPoints();
+    $('point').selectedIndex = picked;
+    render();
+    say('end-state', `${handle ? `Updated ${handle.name}` : 'Downloaded the updated points file'}. In the site, Import points with it to use the new end there.`);
+  } catch (error) {
+    say('end-state', `Couldn't update the points file: ${error.message}`);
+  }
+}
+
+function renderEnd() {
+  const here = look(), end = endOf(lab.rec), marked = !!lab.rec.point?.end_marked;
+  $('end-here').disabled = !here || (marked && end === here.t);
+  $('end-undo').hidden = !marked;
+  $('update-points').hidden = !endToSave();
+  const early = end != null && end < lab.rec.looks.at(-1).t;
+  say('end-state', marked || early ? `Point ends at ${clock(end)}.${String(Math.round((end % 1) * 100)).padStart(2, '0')}${marked ? '' : ' (from the points file)'}; nobody is tracked after it.` : '');
+}
+
 $('strip').addEventListener('click', event => {
   if (!lab.teamed) return;
   const rect = event.target.getBoundingClientRect();
   goTo(Math.round((event.clientX - rect.left) / rect.width * (lab.teamed.looks.length - 1)));
 });
 
+// the list of keys, open until closed; the choice is remembered in this browser
+const KEYS = 'player-detector-lab:keys';
+$('keys').open = localStorage.getItem(KEYS) !== 'closed';
+$('keys').addEventListener('toggle', () => localStorage.setItem(KEYS, $('keys').open ? 'open' : 'closed'));
+
 document.addEventListener('keydown', event => {
   if (event.target.closest('input, select')) return;
+  if (event.key === '?') {
+    $('keys').open = !$('keys').open;
+    return;
+  }
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     goTo(lab.index + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? Math.round(1 / STEP) : 1));
@@ -927,9 +1097,10 @@ document.addEventListener('keydown', event => {
   } else if (/^[ad]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     goToStop(event.key.toLowerCase() === 'd' ? 1 : -1);
-  } else if (/^[ce]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey && lab.teamed) {
+  } else if (/^[cex]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey && lab.teamed) {
     event.preventDefault();
     if (event.key.toLowerCase() === 'c') goToCheck();
+    else if (event.key.toLowerCase() === 'x') endHere();
     else confirmAll();
   } else if (/^[1-9]$/.test(event.key) && lab.rec?.players[Number(event.key) - 1]) {
     lab.selected = lab.rec.players[Number(event.key) - 1];
@@ -979,8 +1150,9 @@ function render() {
   $('time').textContent = `${clock(here.t)}.${String(Math.round((here.t % 1) * 100)).padStart(2, '0')}`;
   const ours = here.people.filter(p => p.team === 'us').length;
   say('look-state', `Look ${lab.index + 1} of ${lab.teamed.looks.length}: ${here.people.length} people found, ${ours} in your colour.` +
-    (entry ? ` ${entry.placed.size} players on someone, ${entry.coasting.size} carried on unseen.` : ' (the start)'));
+    (entry ? ` ${entry.placed.size} players on someone, ${entry.coasting.size} carried on unseen.` : isAfter(lab.rec, here.t) ? ' (after the point)' : ' (the start)'));
   renderCheck(entry);
+  renderEnd();
   renderScore();
   renderPlayers(entry);
   renderEvents();
@@ -1024,11 +1196,16 @@ function renderPlayers(entry) {
   $('name-hint').hidden = !(lab.rec.named && !lab.rec.startChecked);
   const here = look();
   const marked = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  const together = byPerson(entry?.placed ?? new Map(), lab.rec.players);
+  const over = isAfter(lab.rec, here.t);
   $('players').innerHTML = lab.rec.players.map(id => {
-    const state = marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.placed.has(id) ? 'tracked' : entry?.coasting.has(id) ? 'unseen'
-      : 'not placed yet: pick, then click them';
-    return `<li data-player="${escape(String(id))}" class="${id === lab.selected ? 'selected' : ''}"><span class="dot" style="background:${colorOf(id)}"></span>` +
-      `<span class="what">${escape(nameOf(id))}</span><span class="state">${state}${state === 'marked' ? ' <button class="remove" data-unmark="1">×</button>' : ''}</span></li>`;
+    const state = marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.has(id) ? 'not seen'
+      : over ? 'point over' : 'missing: click them';
+    const others = (together.get(entry?.placed.get(id)?.index) ?? []).filter(other => other !== id);
+    const sharing = others.length ? ` <span class="with">shares a box with ${others.map(chip).join('')}</span>` : '';
+    const tone = state.startsWith('missing') || state === 'not seen' || state === 'not sure' ? 'doubt' : '';
+    return `<li data-player="${escape(String(id))}" class="${id === lab.selected ? 'selected' : ''} ${tone}">${chip(id)}` +
+      `<span class="what">${escape(plainName(id))}${sharing}</span><span class="state">${state}${state === 'marked' ? ' <button class="remove" data-unmark="1">×</button>' : ''}</span></li>`;
   }).join('');
 }
 
@@ -1078,6 +1255,14 @@ function renderStrip() {
     ctx.fillStyle = '#57c78a';
     ctx.fillRect(x(frame.time_s) - 1, h - 4, 3, 4);
   }
+  // after the point's end
+  const end = endOf(lab.rec);
+  if (end != null && end < looks.at(-1).t) {
+    ctx.fillStyle = 'rgba(15,18,22,0.75)';
+    ctx.fillRect(x(end), 0, w - x(end), h);
+    ctx.fillStyle = '#f07070';
+    ctx.fillRect(x(end) - 1, 0, 2, h);
+  }
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(x(look().t) - 1, 0, 2, h);
 }
@@ -1095,9 +1280,13 @@ function renderMap(here) {
     if (trail.length > 1) svg += `<polyline style="pointer-events:none" fill="none" stroke="${colorOf(id)}" stroke-width="0.6" points="${trail.map(p => `${p.x},${p.y}`).join(' ')}"/>`;
   }
   const entry = resultAt(here.t);
-  for (const [id, at] of entry?.placed ?? []) {
-    const m = mapPoint(size, here.people[at.index]);
-    svg += `<g class="player" data-person="${at.index}" style="cursor:pointer"><circle cx="${m.x}" cy="${m.y}" r="2.4" style="fill:${colorOf(id)}"/><text x="${m.x}" y="${m.y - 3}" style="fill:${colorOf(id)}">${escape(shortOf(id))}</text></g>`;
+  for (const [index, ids] of byPerson(entry?.placed ?? new Map(), lab.rec.players)) {
+    const m = mapPoint(size, here.people[index]);
+    // sharing: a dot each, overlapping, and their badges in their colours
+    const x = i => m.x + (i - (ids.length - 1) / 2) * 2.6;
+    svg += `<g class="player" data-person="${index}" style="cursor:pointer">` +
+      ids.map((id, i) => `<circle cx="${x(i)}" cy="${m.y}" r="2.4" style="fill:${colorOf(id)}"/>`).join('') +
+      `<text x="${m.x}" y="${m.y - 3}">${ids.map(id => `<tspan style="fill:${colorOf(id)}">${escape(ids.length > 1 ? badgeOf(id) : shortOf(id))}</tspan>`).join('<tspan style="fill:#cfd6df">+</tspan>')}</text></g>`;
   }
   for (const [id, spot] of entry?.coasting ?? []) {
     const m = mapPoint(size, spot);

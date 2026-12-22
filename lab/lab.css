@@ -1,4 +1,4 @@
-.lab { display: block; flex: none; width: 100%; max-width: 1500px; margin: 0 auto; padding: 0 16px 40px; }
+.lab { box-sizing: border-box; display: block; flex: none; width: 100%; max-width: 1500px; margin: 0 auto; padding: 0 16px 40px; }
 body:has(.lab) { height: auto; min-height: 100%; }
 .lab header { padding: 14px 0 10px; border: 0; }
 .lab-steps { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -40,8 +40,18 @@ body:has(.lab) { height: auto; min-height: 100%; }
 #settings { display: grid; grid-template-columns: 1fr 80px; gap: 3px 8px; font-size: 12px; align-items: center; }
 #settings input { width: 70px; }
 #settings .changed { color: #f0a050; }
-.pick-list li .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.lab-side .pick-list li { grid-template-columns: 14px 1fr auto; cursor: pointer; }
+.lab-side { width: auto; min-width: 0; }
+.lab-side .pick-list li { grid-template-columns: 26px 1fr auto; cursor: pointer; }
+.chip { display: inline-block; min-width: 20px; padding: 0 4px; border-radius: 9px; box-sizing: border-box; text-align: center; font-size: 10px; font-weight: 700; line-height: 16px; }
+.pick-list .with { color: var(--muted); font-size: 11px; margin-left: 6px; }
+.pick-list .with .chip { margin-left: 3px; }
+.lab-keys { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.lab-keys summary { cursor: pointer; font-weight: 600; }
+.lab-keys > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 20px; margin-top: 6px; }
+.lab-keys dl { margin: 0; }
+.lab-keys dt { color: var(--muted); font-weight: 600; margin-bottom: 2px; }
+.lab-keys dt span { font-weight: 400; }
+.lab-keys dd { margin: 0; padding: 2px 0; }
 @media (max-width: 1100px) {
   .lab-steps { grid-template-columns: minmax(0, 1fr); }
   .lab-layout { grid-template-columns: minmax(0, 1fr); }
@@ -56,12 +66,11 @@ body.dropping::after { content: 'Drop the panorama, points export, stats or a re
 .who-pop { position: fixed; z-index: 20; min-width: 220px; max-width: 320px; max-height: 70vh; overflow: auto; padding: 4px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
 .who-head { font-size: 12px; font-weight: 600; padding: 4px 8px 6px; }
-.who-pop button { display: grid; grid-template-columns: 12px 10px 1fr; column-gap: 8px; align-items: center; width: 100%;
+.who-pop button { display: grid; grid-template-columns: 12px 26px 1fr; column-gap: 8px; align-items: center; width: 100%;
   text-align: left; background: none; border: 0; border-radius: 5px; padding: 5px 8px; color: var(--text); font-size: 13px; cursor: pointer; }
 .who-pop button:hover, .who-pop button.active { background: #1f2a3a; }
 .who-pop button:focus { outline: none; }
 .who-pop .key { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.who-pop .dot { width: 10px; height: 10px; border-radius: 50%; }
 .who-pop .note { grid-column: 3; color: var(--muted); font-size: 11px; }
 .who-pop .note:empty { display: none; }
 .who-pop button.here .name { color: #57c78a; font-weight: 600; }

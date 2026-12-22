@@ -9,6 +9,7 @@
 // --set tries a different setting (the names are TRACKING's in src/line_placement.js); --until stops at that many seconds into the video (where the point really ended).
 import fs from 'node:fs';
 import {KIND, replay, withTeams} from '../lab/replay.js';
+import {upToEnd} from '../lab/point_end.js';
 import {createSolver} from '../lab/solver.js';
 
 const args = process.argv.slice(2);
@@ -23,8 +24,9 @@ args.forEach((arg, i) => {
   const [name, value] = args[i + 1].split('=');
   options[name] = Number(value);
 });
-const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
-if (rec.kind !== KIND) throw Error(`${file} isn't a tracking recording`);
+const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+if (saved.kind !== KIND) throw Error(`${file} isn't a tracking recording`);
+const rec = upToEnd(saved);   // to where the point was marked as over
 const until = args.indexOf('--until');
 if (until >= 0) rec.looks = rec.looks.filter(look => look.t <= Number(args[until + 1]));
 const teamed = withTeams(rec, {jerseys: args.includes('--old-jerseys') ? 'old' : 'new'});
