@@ -294,6 +294,22 @@ jersey reading in both:
 | 20 s | 70 / 25 | 86 / 9 |
 | 30 s | 64 / 31 | 85 / 11 |
 
+When to stop (`lab/checks.js`): each check keeps how many players were shown wrong before it. It says **Enough**
+once no stretch is longer than 17 s and at most 2 players were wrong in the last two checks (or with checks 8 s
+apart); until then, at least how many more. Against answers the checks didn't use, on two points of one game:
+
+| checks | point of 94 s: right / wrong | point of 27 s: right / wrong |
+|---|---|---|
+| 1 | 43 / 52 | 70 / 24 |
+| 2 | 68 / 27 | 73 / 21 |
+| 3 | 80 / 16 | 95 / 0 |
+| 4 | 89 / 7 | 95 / 0 |
+| 7 | 91 / 4 | |
+| 15 | 92 / 4 | |
+
+It stops after 6-9 checks on the first (90-92% right) and 5 on the second (94-95%). The second was scored on
+the user's own other checks, about 80 player-looks.
+
 Each player has a colour and a badge (their number, else their initials) used everywhere (`lab/labels.js`): a
 mark is that badge in a green ring at their feet, players sharing a box share one tag with a piece for each, and
 the list under the map says who shares with whom and who's missing. The keys are listed under the picture

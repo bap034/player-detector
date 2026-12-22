@@ -11,6 +11,7 @@ import {canSkipGrass, hasShirts, shirtLab} from './jerseys.js';
 import {badges, byPerson, inkOn, place} from './labels.js';
 import {PATCH, covered, hasLooks, lookOf} from './looks.js';
 import {endAt, endOf, isAfter, pointOf, upToEnd, withEnd} from './point_end.js';
+import {checkOf, progress} from './checks.js';
 import {createSolver, nextCheck, solved} from './solver.js';
 import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
 
@@ -787,6 +788,7 @@ function mark(u, v, id = lab.selected) {
   const person = P.personAt(here.people, u, v);
   const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v)};
   let frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  keepShown(here, frame);
   if (!frame) {
     frame = {time_s: here.t, players: []};
     lab.rec.frames.push(frame);
@@ -794,6 +796,7 @@ function mark(u, v, id = lab.selected) {
   }
   // two players can be marked on one box: two standing together are often found as one
   frame.players = frame.players.filter(p => p.player_id !== id).concat({player_id: id, ...spot});
+  countCheck(frame);
   lab.rec.picked = false;
   if (frame === lab.rec.frames[0]) lab.rec.startChecked = true;
   // the next one to suggest: the first not marked here yet
@@ -896,7 +899,9 @@ function unmark(id) {
   const here = look();
   const frame = here && lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   if (!frame) return;
+  keepShown(here, frame);
   frame.players = frame.players.filter(p => p.player_id !== id);
+  countCheck(frame);
   lab.rec.picked = false;
   if (!frame.players.length && frame !== lab.rec.frames[0]) lab.rec.frames.splice(lab.rec.frames.indexOf(frame), 1);
   rerun();
@@ -952,11 +957,25 @@ function goToCheck() {
   if (next) goTo(lab.teamed.looks.findIndex(l => l.t === next.t));
 }
 
+/** Keeps where everyone is shown at this look before the first mark here, to count who was wrong. */
+function keepShown(here, frame) {
+  if (lab.shown?.rec === lab.rec.looks && lab.shown.t === here.t) return;
+  const entry = resultAt(here.t);
+  lab.shown = {rec: lab.rec.looks, t: here.t, base: frame?.check?.fixed ?? 0,
+    known: !!entry && (!frame?.players.length || !!frame.check),   // marks from before this was counted: not known
+    at: new Map([...entry?.placed ?? []].map(([id, at]) => [id, here.people[at.index]]))};
+}
+
+function countCheck(frame) {
+  if (lab.shown.known && frame !== lab.rec.frames[0]) frame.check = checkOf(lab.rec, frame, lab.shown.at, lab.shown.base);
+}
+
 /** Marks everyone where they're shown at this look (those already marked here stay as marked). */
 function confirmAll() {
   const here = look(), entry = here && resultAt(here.t);
   if (!entry || lab.solving) return;
   let frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  keepShown(here, frame);
   const players = [...(frame?.players ?? [])];
   for (const [id, at] of entry.placed) {
     if (players.some(p => p.player_id === id)) continue;
@@ -970,6 +989,7 @@ function confirmAll() {
     lab.rec.frames.push(frame);
     lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
   }
+  countCheck(frame);
   lab.rec.picked = false;
   rerun();
 }
@@ -980,9 +1000,18 @@ function renderCheck(entry) {
   $('all-right').disabled = !entry || !!lab.solving;
   const frame = lab.rec.frames.find(f => Math.abs(f.time_s - look().t) < 1e-6);
   const unmarked = lab.rec.players.filter(id => !frame?.players.some(p => p.player_id === id));
+  const done = progress(lab.rec);
+  $('check-bar').max = done.count + done.more;
+  $('check-bar').value = done.count;
+  $('check-bar').classList.toggle('enough', done.enough);
+  const checks = n => `${n} check${n === 1 ? '' : 's'}`;
+  const last = done.last && `Last one: ${done.last.right} of the ${done.last.of} players marked were already right`;
+  say('check-count', done.enough ? `✓ Enough: ${checks(done.count)}` : `${checks(done.count)}, at least ${done.more} more`);
+  $('check-count').classList.toggle('enough', done.enough);
   say('check-state', lab.solving ? 'Working out the paths…'
     : frame && unmarked.length && unmarked.length < lab.rec.players.length ? `Marked here: all but ${unmarked.map(shortOf).join(', ')}.`
-      : next ? `Longest stretch without a check: ${Math.round(next.gap)} s${next.gap <= 15 ? ' (short enough: more checks add little)' : ''}.` : '');
+      : done.enough ? `${done.recent ? `${done.recent.right} of the last ${done.recent.of} players marked were already right. ` : ''}More checks add little; D steps through the doubts left.`
+        : `${last ? `${last}. ` : ''}Longest stretch without a check: ${Math.round(done.gap)} s.`);
 }
 
 // ---- where the point ends: the tracking stops there, and the points file can take it
@@ -1239,9 +1268,14 @@ function renderStrip() {
     ctx.fillStyle = colors[event.kind];
     ctx.fillRect(x(event.t) - 1, event.kind === 'jump' || event.kind === 'outside' ? 2 : 14, 2, 12);
   }
+  // along the bottom: how well covered by checks (dim green: near enough to one), and the marks themselves
+  for (const {from, to, long} of progress(lab.rec).stretches) {
+    ctx.fillStyle = long ? '#3a4048' : '#2f7a52';
+    ctx.fillRect(x(from), h - 3, x(to) - x(from), 3);
+  }
   for (const frame of lab.rec.frames) {
     ctx.fillStyle = '#57c78a';
-    ctx.fillRect(x(frame.time_s) - 1, h - 4, 3, 4);
+    ctx.fillRect(x(frame.time_s) - 1, h - 7, 3, 7);
   }
   // after the point's end
   const end = endOf(lab.rec);

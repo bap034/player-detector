@@ -75,3 +75,7 @@ body.dropping::after { content: 'Drop the panorama, points export, stats or a re
 .who-pop .note:empty { display: none; }
 .who-pop button.here .name { color: #57c78a; font-weight: 600; }
 .lab-check { margin-top: 6px; }
+#check-bar { width: 90px; height: 8px; accent-color: #f0a050; }
+#check-bar.enough { accent-color: #57c78a; }
+#check-count { font-weight: 600; white-space: nowrap; }
+#check-count.enough { color: #57c78a; }

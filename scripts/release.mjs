@@ -39,7 +39,7 @@ export function stamp(html, version, modules, block = releaseBlock) {
 export function labBlock(version, modules) {
   const imports = Object.fromEntries([
     ...modules.map(name => [`../src/${name}`, `../src/${name}?v=${version}`]),
-    ...['jerseys.js', 'labels.js', 'looks.js', 'point_end.js', 'replay.js', 'solver.js'].map(name => [`./${name}`, `./${name}?v=${version}`]),
+    ...['checks.js', 'jerseys.js', 'labels.js', 'looks.js', 'point_end.js', 'replay.js', 'solver.js'].map(name => [`./${name}`, `./${name}?v=${version}`]),
   ]);
   return [
     BEGIN,

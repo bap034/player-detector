@@ -6,39 +6,40 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612220548">
-<link rel="stylesheet" href="lab.css?v=202612220548">
+<link rel="stylesheet" href="../src/style.css?v=202612220615">
+<link rel="stylesheet" href="lab.css?v=202612220615">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612220548",
-    "../src/clips.js": "../src/clips.js?v=202612220548",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612220548",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612220548",
-    "../src/detection.js": "../src/detection.js?v=202612220548",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612220548",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612220548",
-    "../src/game_view.js": "../src/game_view.js?v=202612220548",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612220548",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612220548",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612220548",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612220548",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612220548",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612220548",
-    "../src/points_model.js": "../src/points_model.js?v=202612220548",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612220548",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612220548",
-    "../src/scanner.js": "../src/scanner.js?v=202612220548",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612220548",
-    "../src/zip.js": "../src/zip.js?v=202612220548",
-    "./jerseys.js": "./jerseys.js?v=202612220548",
-    "./labels.js": "./labels.js?v=202612220548",
-    "./looks.js": "./looks.js?v=202612220548",
-    "./point_end.js": "./point_end.js?v=202612220548",
-    "./replay.js": "./replay.js?v=202612220548",
-    "./solver.js": "./solver.js?v=202612220548"
+    "../src/app.js": "../src/app.js?v=202612220615",
+    "../src/clips.js": "../src/clips.js?v=202612220615",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612220615",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612220615",
+    "../src/detection.js": "../src/detection.js?v=202612220615",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612220615",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612220615",
+    "../src/game_view.js": "../src/game_view.js?v=202612220615",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612220615",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612220615",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612220615",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612220615",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612220615",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612220615",
+    "../src/points_model.js": "../src/points_model.js?v=202612220615",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612220615",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612220615",
+    "../src/scanner.js": "../src/scanner.js?v=202612220615",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612220615",
+    "../src/zip.js": "../src/zip.js?v=202612220615",
+    "./checks.js": "./checks.js?v=202612220615",
+    "./jerseys.js": "./jerseys.js?v=202612220615",
+    "./labels.js": "./labels.js?v=202612220615",
+    "./looks.js": "./looks.js?v=202612220615",
+    "./point_end.js": "./point_end.js?v=202612220615",
+    "./replay.js": "./replay.js?v=202612220615",
+    "./solver.js": "./solver.js?v=202612220615"
   }
 }</script>
-<script type="module" src="lab.js?v=202612220548"></script>
+<script type="module" src="lab.js?v=202612220615"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -98,7 +99,7 @@
     <li id="step-review" class="lab-step">
       <h2><span class="n">3</span> Check the tracking</h2>
       <p class="muted">Each tag shows who the tracker thinks that person is. Quickest way to a good result: <b>Next check</b>,
-        put anyone wrong right, then <b>Everyone's right</b>, four to six times. To put someone right, click them in the
+        put anyone wrong right, then <b>Everyone's right</b>, until it says <b>Enough</b>. To put someone right, click them in the
         picture or on the map and pick who it really is. At the goal, <b>Point ends here</b> stops the tracking there.
         Faded grey boxes are too far past the lines to be used. The keys are listed under the picture.</p>
       <p id="review-wait" class="muted">Waiting for a recording (step 2, or open one in step 1).</p>
@@ -116,12 +117,14 @@
         <button id="play" title="Play (space)">▶</button>
         <button id="forward" title="One look on (→)">▶︎|</button>
         <button id="next-stop" title="Next stop or doubt (D)">⇥</button>
-        <canvas id="strip" height="28" aria-label="The looks: stops, jumps and marks"></canvas>
+        <canvas id="strip" height="28" title="Orange: stops and doubts. Along the bottom: checks, and in green the time near enough to one" aria-label="The looks: stops, jumps and marks"></canvas>
         <span id="time" class="muted">–</span>
       </div>
       <p class="lab-row lab-check">
         <button id="next-check" title="To the middle of the longest stretch without a check (C)">Next check</button>
         <button id="all-right" title="Marks everyone where they're shown at this look (E)">Everyone's right</button>
+        <progress id="check-bar" max="1" value="0" title="Checks made, of those needed at least" aria-label="Checks made"></progress>
+        <span id="check-count" title="Enough: no stretch over 17 s without a check, and at most 2 players wrong in the last two checks"></span>
         <span id="check-state" class="muted"></span>
       </p>
       <p class="lab-row lab-check">
