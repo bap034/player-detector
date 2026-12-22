@@ -271,13 +271,38 @@ players are split into teams (`lab/jerseys.js`): grass and skin are left out of 
 from (unless a team wears yellow, orange, green or red), the line between the teams is where half of everyone
 seen on the field so far falls on each side, as it's always seven and seven, and a jersey is remembered from
 look to look only for someone standing alone. Recordings made before it have only the old readings: with their
-panorama open, **Reread jerseys** adds the new ones and keeps the marks; then save the recording.
+panorama open, **Reread players** adds the new ones (and what each player looks like, below) and keeps the
+marks; then save the recording.
+
+**Work out the whole point at once** (ticked by default, lab only for now; `lab/solver.js`): Follow's tracker
+decides at each look and can't take it back; this uses everything seen in the point, before and after. It finds
+each player's cheapest path through the people found: smooth, in their colour, through every place they were
+marked, with players bargaining over a person two of them want. It also learns what each player looks like
+from the paths (`lab/looks.js`: 16 average colours per person, kept in the recording, not a picture) and works
+it out again with that as a hint. Tags with ? are where it and the look-by-look tracker disagree; `a` and `d`
+step through those.
+
+The quickest way to a good result is a few checks: **Next check** (`c`) goes to the middle of the longest
+stretch without one; put anyone wrong right, then **Everyone's right** (`e`) marks the rest where they're shown.
+On the first marked point, simulated from its answers (right/wrong, share of player-looks), with the new
+jersey reading in both:
+
+| a check every | look by look, with fill | whole point at once |
+|---|---|---|
+| 5 s | 83 / 12 | 91 / 5 |
+| 10 s | 79 / 16 | 90 / 6 |
+| 20 s | 70 / 25 | 86 / 9 |
+| 30 s | 64 / 31 | 85 / 11 |
+
+Tried on the same point and left out, as they didn't help: following all 14 players, 8 looks a second instead of 4,
+and checks placed where the tracking looked doubtful instead of evenly.
 
 The marks' score counts, at each mark, the players it had right, on someone else, or nowhere, and of those
 wrong how many it never stopped to ask about since the mark before: those are the mistakes nobody would
 catch. **Hidden marks right** scores the tracking between marks: each mark hidden in turn, how many of its
 players the tracker had right there running forward from the mark before, and then with the fill back from
-the mark after (on the first marked point: 63 → 73 of 116).
+the mark after (on the first marked point: 63 → 73 of 116), and again with the whole point worked out at once
+(95 of 116).
 
 `npm run replay -- recording.json [--log] [--score-only] [--no-fill] [--old-jerseys] [--until seconds]
 [--set name=value]` does the same from the command line (`scripts/replay.mjs`, over `lab/replay.js`);
@@ -425,7 +450,7 @@ npm run release
 ```
 
 It stamps a new version on the stylesheet and every module in `src/`, in `index.html` and in the tracking
-lab's `lab/index.html` (which also stamps its own script, stylesheet, `replay.js` and `jerseys.js`). `npm test` fails if a module is missing
+lab's `lab/index.html` (which also stamps its own script, stylesheet and modules). `npm test` fails if a module is missing
 from the import map or the versions disagree. The page's own imports stay plain (`'./points_model.js'`); the
 import map sends each to its versioned address.
 

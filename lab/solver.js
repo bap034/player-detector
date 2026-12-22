@@ -1,0 +1,339 @@
+// Tracks a whole point at once instead of look by look, tried in the lab before the site gets it. Follow's
+// tracker decides at each look and can't take it back; this looks at everything seen in the point, before and
+// after, and finds each player's cheapest path through the people found: smooth, no faster than people run, in
+// their own jersey colour, and passing through every place they were marked. Players who want the same person
+// bargain for them (each round it costs more to share). Pure, no DOM.
+import * as F from '../src/field_calibration.js';
+import {PERSON_YARDS} from '../src/line_placement.js';
+import {learnLooks} from './looks.js';
+
+// What makes a path cheap or dear. Found on one marked point, each half tuned and checked on the other.
+export const SOLVER = {
+  noise: 0.24,      // yards: how far off a person's place in the picture is read
+  accel: 3.2,       // yards a second a second: how hard players turn and stop, before it costs
+  turnMax: 16,      // the most one turn can cost
+  run: 0.1,         // cost of moving, per yard a second squared, a second
+  maxSpeed: 10,     // yards a second
+  slack: 1.5,       // yards on top of that, for the reading
+  them: 2.7,        // someone in the other team's colour (not ruled out: jerseys are misread)
+  colourEdge: 0.03, // how gradually that comes in, either side of the line between the teams
+  unknown: 0.6,     // someone whose colour can't be read
+  other: 2.5,       // someone in neither colour
+  faint: 1,         // someone the finder wasn't sure of
+  sure: 0.3,
+  least: 0.1,
+  miss: 4,          // a look where the player isn't found
+  gap: 6,           // looks in a row they can go unfound
+  share: 1,         // two players on one person
+  rounds: 16,       // of bargaining, at most
+  edge: 1.6,        // yards past the field's lines
+  before: 20,       // ways to reach each person that are considered
+  looks: 0.15,      // weight of what a player looks like (see looks.js)
+  looksMax: 6,
+};
+
+/** Everyone found, and the ways to get from one to the next, with what each turn costs. */
+function buildGraph(rec, o) {
+  const people = [], byLook = [], idOf = [];
+  const size = rec.size;
+  rec.looks.forEach((look, l) => {
+    const here = [], ids = new Map();
+    look.people.forEach((p, index) => {
+      if ((p.box?.score ?? 1) < o.least) return;
+      if (size && Math.max(-p.x, p.x - size.length, -p.y, p.y - size.width) > o.edge) return;
+      ids.set(index, people.length);
+      here.push(people.length);
+      people.push({l, index, t: look.t, x: p.x, y: p.y, p, scale: pictureScale(rec.fit, p)});
+    });
+    byLook.push(here);
+    idOf.push(ids);
+  });
+  const into = people.map(() => []), from = [], to = [], vx = [], vy = [], dts = [], skipped = [], run = [];
+  people.forEach((b, nb) => {
+    const ways = [];
+    for (let g = 1; g <= o.gap && b.l - g >= 0; g++) {
+      for (const na of byLook[b.l - g]) {
+        const a = people[na], dt = b.t - a.t, dx = b.x - a.x, dy = b.y - a.y;
+        const d = seen(b.scale, dx, dy), reach = o.maxSpeed * dt + o.slack;
+        if (d > reach || Math.hypot(dx, dy) > o.maxSpeed * dt + 3) continue;
+        ways.push({order: d / reach + 0.15 * (g - 1), na, dt, dx, dy, d, g});
+      }
+    }
+    ways.sort((p, q) => p.order - q.order);
+    for (const way of ways.slice(0, o.before)) {
+      into[nb].push(from.length);
+      from.push(way.na); to.push(nb);
+      vx.push(way.dx / way.dt); vy.push(way.dy / way.dt); dts.push(way.dt);
+      skipped.push(way.g - 1); run.push(o.run * way.d * way.d / way.dt);
+    }
+  });
+  const at = new Int32Array(from.length + 1);
+  for (let e = 0; e < from.length; e++) at[e + 1] = at[e] + into[from[e]].length;
+  const turn = new Float32Array(at[from.length]);
+  for (let e = 0; e < from.length; e++) {
+    into[from[e]].forEach((f, q) => {
+      const d = seen(people[to[e]].scale, (vx[e] - vx[f]) * dts[e], (vy[e] - vy[f]) * dts[e]);
+      const r = dts[e] / dts[f];
+      const spread = o.noise ** 2 * (1 + (1 + r) ** 2 + r * r) + (o.accel * (dts[e] + dts[f]) / 4 * dts[e]) ** 2;
+      turn[at[e] + q] = Math.min(d * d / spread, o.turnMax);
+    });
+  }
+  const own = Float64Array.from(people, ({p}) => colourCost(p, o) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
+  return {people, byLook, idOf, into, from, to, at, turn, skipped, run, own,
+    cost: new Float64Array(from.length), via: new Int32Array(from.length)};
+}
+
+function colourCost(p, o) {
+  if (p.team === 'other') return o.other;
+  if (p.lean != null) return o.them / (1 + Math.exp(p.lean / o.colourEdge));
+  return p.team === 'us' ? 0 : p.team === 'them' ? o.them : o.unknown;
+}
+
+/**
+ * Yards on the field near a person → yards in the picture at their height (a yard in depth on the far side is
+ * a few pixels, and the feet are read no closer than that): [a, b, c, d], for (ax + by, cx + dy).
+ */
+function pictureScale(fit, p) {
+  const spot = (x, y, z = 0) => F.fieldToPixels(fit, {x, y, z}).find(q => q.lens === p.lens);
+  const feet = fit && spot(p.x, p.y), along = fit && spot(p.x + 0.5, p.y), across = fit && spot(p.x, p.y + 0.5);
+  const head = fit && spot(p.x, p.y, PERSON_YARDS);
+  if (!feet || !along || !across || !head) return [1, 0, 0, 1];
+  const k = PERSON_YARDS / Math.max(1, Math.hypot(head.u - feet.u, head.v - feet.v)) / 0.5;
+  return [(along.u - feet.u) * k, (across.u - feet.u) * k, (along.v - feet.v) * k, (across.v - feet.v) * k];
+}
+const seen = (s, dx, dy) => Math.hypot(s[0] * dx + s[1] * dy, s[2] * dx + s[3] * dy);
+
+/** The cheapest path from person a to person b (null: wherever is cheapest) by look last: [people]. */
+function cheapest(g, o, a, b, last, price, looks) {
+  const {people, byLook, into, from, at, turn, cost, via} = g;
+  const start = people[a].l;
+  let best = o.miss * (last - start), end = -1;
+  for (let l = start + 1; l <= last; l++) {
+    for (const n of byLook[l]) {
+      if (b != null && l === last && n !== b) continue;
+      const here = g.own[n] + price[n] + (looks ? looks[n] : 0);
+      for (const e of into[n]) {
+        const f = from[e];
+        let least = Infinity, way = -1;
+        if (f === a) least = 0;
+        else if (people[f].l > start) {
+          const before = into[f], z = at[e];
+          for (let q = 0; q < before.length; q++) {
+            const c = cost[before[q]] + turn[z + q];
+            if (c < least) { least = c; way = before[q]; }
+          }
+        }
+        cost[e] = least + here + g.skipped[e] * o.miss + g.run[e];
+        via[e] = way;
+        const total = cost[e] + o.miss * (last - l) - (n === b ? 1e6 : 0);   // it has to reach the mark if it can
+        if (total < best) { best = total; end = e; }
+      }
+    }
+  }
+  const path = [];
+  for (let e = end; e >= 0; e = via[e]) path.push(g.to[e]);
+  return path.reverse();
+}
+
+/** All the players' paths between their marks: Map id → [people], in order. pins: Map id → [people]. */
+function bargain(g, o, pins, looks, first, last) {
+  const users = new Int16Array(g.people.length), grudge = new Float64Array(g.people.length), price = new Float64Array(g.people.length);
+  const around = g.byLook.slice(first, last + 1).flat();
+  const legs = [];
+  for (const [id, list] of pins) {
+    list.forEach((a, k) => {
+      const to = k + 1 < list.length ? g.people[list[k + 1]].l : last;
+      if (to > g.people[a].l) legs.push({id, a, b: list[k + 1] ?? null, last: to, path: []});
+      users[a]++;
+    });
+  }
+  for (let round = 1; round <= o.rounds; round++) {
+    let moved = false, clash = false;
+    for (const leg of legs) {
+      const mine = leg.b == null ? leg.path : leg.path.filter(n => n !== leg.b);   // a mark counts as used throughout
+      for (const n of mine) users[n]--;
+      for (const n of around) price[n] = users[n] * o.share * round / o.rounds + grudge[n];
+      if (leg.b != null) price[leg.b] = 0;
+      const path = cheapest(g, o, leg.a, leg.b, leg.last, price, looks?.get(leg.id));
+      if (path.length !== leg.path.length || path.some((n, k) => n !== leg.path[k])) moved = true;
+      leg.path = path;
+      for (const n of path) if (n !== leg.b) users[n]++;
+    }
+    for (const n of around) if (users[n] > 1) { grudge[n] += o.share * 0.15 * (users[n] - 1); clash = true; }
+    if (!clash && !moved) break;
+  }
+  const paths = new Map([...pins].map(([id, list]) => [id, new Set(list)]));
+  for (const leg of legs) for (const n of leg.path) paths.get(leg.id).add(n);
+  return new Map([...paths].map(([id, set]) => [id, [...set].sort((a, b) => a - b)]));
+}
+
+/** What each player looks like, learned from the paths so far: Map id → each person's cost, or null. */
+function looksFrom(g, o, paths) {
+  const uses = new Map();
+  for (const path of paths.values()) for (const n of path) uses.set(n, (uses.get(n) ?? 0) + 1);
+  const examples = [];
+  for (const [id, path] of paths) {
+    for (const n of path) if (uses.get(n) === 1 && g.people[n].p.team !== 'them') examples.push({id, person: g.people[n].p});
+  }
+  const costs = learnLooks(examples, [...paths.keys()]);
+  if (!costs) return null;
+  const out = new Map([...paths.keys()].map(id => [id, new Float64Array(g.people.length)]));
+  g.people.forEach(({p}, n) => {
+    const each = costs(p);
+    if (each) for (const [id, c] of each) out.get(id)[n] = o.looks * Math.min(o.looksMax, c);
+  });
+  return out;
+}
+
+/**
+ * A recording ready to be solved again and again as marks change. rec: with each person's team (withTeams).
+ * solve(frames): the start and the marks → {placed: per look, Map id → {index, shared}, carried: per look,
+ * Map id → {x, y} where a player wasn't found}. hidden(frames): scores it, each mark hidden in turn (after a solve).
+ */
+export function createSolver(rec, options = {}) {
+  const o = {...SOLVER, ...options};
+  const g = buildGraph(rec, o);
+  const lookAt = new Map(rec.looks.map((look, l) => [Math.round(look.t * 1000), l]));
+  const last = rec.looks.length - 1;
+  /** Who each mark is on: the nearest person found, within 1.5 yd. */
+  const pinOf = (frame, player) => {
+    const l = lookAt.get(Math.round(frame.time_s * 1000));
+    const spot = l != null && F.pixelToField(rec.fit, player.u, player.v);
+    if (!spot) return null;
+    let best = null, gap = 1.5;
+    for (const n of g.byLook[l]) {
+      const d = Math.hypot(g.people[n].x - spot.x, g.people[n].y - spot.y);
+      if (d <= gap) { gap = d; best = n; }
+    }
+    return best;
+  };
+  const pinsFrom = frames => {
+    const pins = new Map();
+    for (const frame of [...frames].sort((a, b) => a.time_s - b.time_s)) {
+      for (const player of frame.players) {
+        const n = pinOf(frame, player);
+        if (n != null) pins.set(player.player_id, [...(pins.get(player.player_id) ?? []), n]);
+      }
+    }
+    return pins;
+  };
+  let looks = null;
+  return {
+    solve(frames) {
+      const pins = pinsFrom(frames);
+      let paths = bargain(g, o, pins, null, 0, last);
+      looks = o.looks ? looksFrom(g, o, paths) : null;
+      if (looks) paths = bargain(g, o, pins, looks, 0, last);
+      const placed = rec.looks.map(() => new Map()), carried = rec.looks.map(() => new Map());
+      const uses = new Map();
+      for (const path of paths.values()) for (const n of path) uses.set(n, (uses.get(n) ?? 0) + 1);
+      for (const [id, path] of paths) {
+        path.forEach((n, k) => {
+          const a = g.people[n], b = g.people[path[k + 1]];
+          placed[a.l].set(id, {index: a.index, faint: (a.p.box?.score ?? 1) < o.sure, shared: uses.get(n) > 1, behind: false});
+          // not found in between: carried on in a straight line
+          for (let l = a.l + 1; b && l < b.l; l++) {
+            const share = (rec.looks[l].t - a.t) / (b.t - a.t);
+            carried[l].set(id, {x: a.x + share * (b.x - a.x), y: a.y + share * (b.y - a.y)});
+          }
+        });
+      }
+      return {placed, carried};
+    },
+    /** How well it does between marks: each hidden in turn, solved again from the marks either side. Slow with many
+     * marks, so it goes a mark at a time: yields the score so far, {right, of, done: 0–1}. */
+    * hidden(frames) {
+      const sorted = [...frames].sort((a, b) => a.time_s - b.time_s);
+      const score = {right: 0, of: 0, done: 0};
+      const all = sorted.map(frame => pinsFrom([frame]));
+      for (let k = 1; k < sorted.length - 1; k++) {
+        const pins = new Map();
+        let from = last, upTo = 0;
+        for (const id of new Set(all.flatMap(m => [...m.keys()]))) {
+          const before = all.slice(0, k).findLast(m => m.has(id))?.get(id), after = all.slice(k + 1).find(m => m.has(id))?.get(id);
+          if (!before) continue;
+          pins.set(id, [...before, ...(after ?? [])]);
+          from = Math.min(from, g.people[before[0]].l);
+          upTo = Math.max(upTo, after ? g.people[after[0]].l : 0);
+        }
+        const l = lookAt.get(Math.round(sorted[k].time_s * 1000));
+        if (l == null) continue;
+        const paths = bargain(g, o, pins, looks, from, Math.max(l, upTo));
+        for (const player of sorted[k].players) {
+          const spot = F.pixelToField(rec.fit, player.u, player.v);
+          if (!spot) continue;
+          score.of++;
+          const n = paths.get(player.player_id)?.find(q => g.people[q].l === l);
+          if (n != null && Math.hypot(g.people[n].x - spot.x, g.people[n].y - spot.y) <= 1.5) score.right++;
+        }
+        score.done = k / Math.max(1, sorted.length - 2);
+        yield score;
+      }
+    },
+  };
+}
+
+const APART = 1.5;       // yards: closer than this, two answers agree
+const DOUBT_LOOKS = 2;   // shorter disagreements aren't worth showing
+
+/**
+ * A replay's result (see replay.js) with the solver's paths in place of the tracker's: looks and tracks are
+ * the solver's; where the two put a player on different people, that's a doubt (on the first marked point,
+ * two mistakes in three or more were among them): placed[id].doubt, and an event for each stretch.
+ */
+export function solved(rec, result, solver, frames) {
+  const {placed, carried} = solver.solve(frames);
+  const lookAt = new Map(rec.looks.map((look, l) => [Math.round(look.t * 1000), l]));
+  const tracks = new Map([...result.tracks.keys()].map(id => [id, []]));
+  const events = [], open = new Map();
+  const close = id => {
+    const run = open.get(id);
+    open.delete(id);
+    if (run?.looks >= DOUBT_LOOKS) {
+      events.push({t: run.t, kind: 'doubt', ids: [id], text: `not sure: ${id} (${(run.until - run.t + 0.25).toFixed(1)} s)`});
+    }
+  };
+  const looks = result.looks.map(entry => {
+    const l = lookAt.get(Math.round(entry.t * 1000)), people = rec.looks[l].people;
+    const mine = new Map(), coasting = new Map(carried[l]);
+    for (const id of result.tracks.keys()) {
+      const at = placed[l].get(id), was = entry.placed.get(id);
+      // not solved from here (no mark of them yet): as the tracker had it
+      if (!at) {
+        if (!coasting.has(id) && was && !placed.slice(0, l).some(m => m.has(id))) mine.set(id, was);
+        close(id);
+        continue;
+      }
+      const p = people[at.index], q = was && people[was.index];
+      const doubt = !q || Math.hypot(p.x - q.x, p.y - q.y) > APART;
+      mine.set(id, {...at, doubt});
+      tracks.get(id).push({t: entry.t, x: p.x, y: p.y, how: doubt ? 'doubt' : at.shared ? 'shared' : ''});
+      if (!doubt) close(id);
+      else open.set(id, {t: open.get(id)?.t ?? entry.t, until: entry.t, looks: (open.get(id)?.looks ?? 0) + 1});
+    }
+    return {t: entry.t, placed: mine, coasting};
+  });
+  for (const id of [...open.keys()]) close(id);
+  events.sort((a, b) => a.t - b.t);
+  return {...result, looks, tracks, events};
+}
+
+/**
+ * Where to check next: the middle of the longest stretch without a check (a moment with most of the players
+ * marked). Evenly spread checks did as well as ones placed where the tracking looked doubtful.
+ * {t, gap: seconds without a check}, or null.
+ */
+export function nextCheck(rec) {
+  const most = Math.ceil((rec.players?.length ?? 7) * 0.6);
+  const start = rec.frames[0].time_s, end = Math.min(rec.point?.end_s ?? Infinity, rec.looks.at(-1).t);
+  const times = [start, ...rec.frames.slice(1).filter(f => f.players.length >= most && f.time_s < end).map(f => f.time_s), end];
+  let best = null;
+  for (let k = 1; k < times.length; k++) {
+    const gap = times[k] - times[k - 1];
+    // the last stretch has nothing after it to lean on: a bit past its middle
+    const t = times[k - 1] + gap * (k === times.length - 1 ? 0.6 : 0.5);
+    if (!best || gap > best.gap) best = {gap, t};
+  }
+  if (!best || best.gap < 1) return null;
+  return {...best, t: rec.looks.reduce((a, b) => (Math.abs(b.t - best.t) < Math.abs(a.t - best.t) ? b : a)).t};
+}

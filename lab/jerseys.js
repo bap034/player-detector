@@ -46,8 +46,10 @@ export function createHalfSplit(usHex, themHex, {size = null, unsure = 0.02, eno
     seen.splice(low, 0, value);
   };
   const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  let before = [], beforeT = null;
+  let before = [], beforeT = null, leans = [];
   return {
+    /** The last look's jerseys, each how far to our side of the line (unremembered; null: neither colour, or no line yet). */
+    get leans() { return leans; },
     get cut() {
       if (seen.length < enough) return null;
       // midway between those just either side of half: in the gap between the teams, not on someone's jersey
@@ -58,6 +60,7 @@ export function createHalfSplit(usHex, themHex, {size = null, unsure = 0.02, eno
       const split = people.length ? splitTeams(people.map(p => p.lab), usHex, themHex) : [];
       people.forEach((p, i) => { if (split[i].team !== 'other' && onField(p) && (p.box?.score ?? 1) >= sure) add(split[i].along); });
       const cut = this.cut;
+      leans = split.map(s => (s.team === 'other' || cut == null ? null : s.along - cut));
       const now = people.map((p, i) => ({p, along: split[i].along, alone: !people.some(q => q !== p && apart(p, q) < alone)}));
       const dt = t == null || beforeT == null ? 0 : t - beforeT;
       if (dt > 0 && dt <= 1) {

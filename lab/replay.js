@@ -27,9 +27,9 @@ export function withTeams(rec, {jerseys = 'new'} = {}) {
   const looks = rec.looks.map(look => {
     const known = look.people.map((p, i) => [p, i]).filter(([p]) => p.lab);
     const teams = split.teams(known.map(([p]) => fresh ? {...p, lab: p.shirt} : p), look.t);
-    const team = new Array(look.people.length).fill(null);
-    known.forEach(([, i], k) => { team[i] = teams[k]; });
-    return {...look, people: look.people.map((p, i) => ({...p, team: team[i]}))};
+    const team = new Array(look.people.length).fill(null), lean = new Array(look.people.length).fill(null);
+    known.forEach(([, i], k) => { team[i] = teams[k]; lean[i] = split.leans?.[k] ?? null; });
+    return {...look, people: look.people.map((p, i) => ({...p, team: team[i], lean: lean[i]}))};
   });
   return {...rec, looks};
 }

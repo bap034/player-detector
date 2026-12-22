@@ -65,3 +65,4 @@ body.dropping::after { content: 'Drop the panorama, points export, stats or a re
 .who-pop .note { grid-column: 3; color: var(--muted); font-size: 11px; }
 .who-pop .note:empty { display: none; }
 .who-pop button.here .name { color: #57c78a; font-weight: 600; }
+.lab-check { margin-top: 6px; }

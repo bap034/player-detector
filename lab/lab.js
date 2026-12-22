@@ -8,6 +8,8 @@ import * as S from '../src/stats_import.js';
 import {detectPeople} from '../src/person_detector.js';
 import {createPanoramaStage, drawFieldLines, fieldMapBase, mapPoint, clock} from '../src/panorama_stage.js';
 import {canSkipGrass, hasShirts, shirtLab} from './jerseys.js';
+import {PATCH, covered, hasLooks, lookOf} from './looks.js';
+import {createSolver, nextCheck, solved} from './solver.js';
 import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
 
 const $ = id => document.getElementById(id);
@@ -20,7 +22,7 @@ const r2 = value => Math.round(value * 100) / 100;
 const lab = {
   doc: null, panorama: null, stage: null, games: [], names: new Map(),
   rec: null, teamed: null, result: null, base: null, options: {},
-  index: 0, selected: null, recording: null, rereading: null, playing: null, recHandle: null,
+  index: 0, selected: null, recording: null, rereading: null, solver: null, solving: null, playing: null, recHandle: null,
 };
 
 // ---- files: opened with the buttons or dropped on the page, each told apart by what's in it. Where the
@@ -281,10 +283,10 @@ function updateButtons() {
   const canRecord = !!(lab.doc && lab.panorama);
   $('record').disabled = (!canRecord && !lab.recording) || !!lab.rereading;
   $('save-recording').disabled = !lab.rec || lab.rereading;
-  const oldReads = !!lab.rec && !hasShirts(lab.rec);
+  const oldReads = !!lab.rec && (!hasShirts(lab.rec) || !hasLooks(lab.rec));
   $('reread').hidden = !oldReads && !lab.rereading;
   $('reread').disabled = !lab.panorama || !!lab.recording;
-  $('new-jerseys').disabled = oldReads;
+  $('new-jerseys').disabled = !!lab.rec && !hasShirts(lab.rec);
   $('jersey-hint').hidden = !oldReads;
   // the steps: done, waiting for an earlier one, or the one to do now
   const filesDone = canRecord || !!lab.rec;
@@ -326,6 +328,7 @@ async function record() {
         return {x: r2(p.x), y: r2(p.y), u: r2(p.u), v: r2(p.v), lens: p.lens, expected: r2(p.expected ?? 0), ...readJersey(ctx, k, p.box, colors),
           box: {x: r2(p.box.x), y: r2(p.box.y), w: r2(p.box.w), h: r2(p.box.h), score: r2(p.box.score)}};
       });
+      addLooks(canvas, k, people);
       looks.push({t, people});
       const rate = (performance.now() - started) / 1000 / looks.length;
       say('record-state', `Recording… ${clock(t)} of ${clock(end)}, ${looks.length} looks (${rate.toFixed(2)} s a look)`);
@@ -374,9 +377,23 @@ function readJersey(ctx, k, box, colors) {
   return {lab: P.medianLab(pixels).map(r2), shirt: shirtLab(pixels, canSkipGrass(colors)).map(r2)};
 }
 
+const shrunk = document.createElement('canvas');
+[shrunk.width, shrunk.height] = [PATCH.width, PATCH.height];
+
+/** Gives each person not overlapped by another their look (looks.js): a few average colours, not a picture. */
+function addLooks(canvas, k, people) {
+  const ctx = shrunk.getContext('2d', {willReadFrequently: true});
+  ctx.imageSmoothingQuality = 'high';
+  for (const p of people) {
+    if (covered(p, people)) continue;
+    ctx.drawImage(canvas, p.box.x * k, p.box.y * k, p.box.w * k, p.box.h * k, 0, 0, PATCH.width, PATCH.height);
+    p.look = lookOf(ctx.getImageData(0, 0, PATCH.width, PATCH.height).data);
+  }
+}
+
 $('reread').addEventListener('click', () => (lab.rereading ? (lab.rereading.stop = true) : reread()));
 
-/** Adds the new jersey readings to a recording made before them: its boxes, read again from the panorama. */
+/** Adds the new jersey readings and looks to a recording made before them: its boxes, read again from the panorama. */
 async function reread() {
   const rec = lab.rec;
   const run = lab.rereading = {stop: false};
@@ -391,28 +408,30 @@ async function reread() {
       if (run.stop || lab.rec !== rec) break;
       if (look.t > video.duration) throw Error('the panorama is shorter than this recording');
       await drawFrame(video, frames.ctx, look.t);
-      shirts.push(look.people.map(p => {
+      const seen = look.people.map(p => ({box: p.box}));
+      addLooks(frames.canvas, frames.k, seen);
+      shirts.push(look.people.map((p, i) => {
         if (!p.lab) return null;
         const read = readJersey(frames.ctx, frames.k, p.box, rec.colors);
         off.push(Math.abs(read.lab[0] - p.lab[0]));
-        return read.shirt;
+        return {shirt: read.shirt, ...(seen[i].look && {look: seen[i].look})};
       }));
-      say('record-state', `Rereading jerseys… ${i + 1} of ${rec.looks.length} looks`);
+      say('record-state', `Rereading players… ${i + 1} of ${rec.looks.length} looks`);
     }
     // the same frames give the same old readings: if not, this isn't the panorama it was recorded from
     off.sort((a, b) => a - b);
     if (run.stop || lab.rec !== rec) message = 'Rereading stopped: nothing changed.';
     else if (off[off.length >> 1] > 3) message = 'Those jerseys don\'t match the recording: is this the panorama it was made from? Nothing changed.';
     else {
-      rec.looks.forEach((look, i) => look.people.forEach((p, j) => { if (shirts[i][j]) p.shirt = shirts[i][j]; }));
-      message = 'Jerseys reread. Save the recording to keep them.';
+      rec.looks.forEach((look, i) => look.people.forEach((p, j) => { if (shirts[i][j]) Object.assign(p, shirts[i][j]); }));
+      message = 'Players reread. Save the recording to keep them.';
     }
   } catch (error) {
     message = `Rereading stopped: ${error.message}. Nothing changed.`;
   }
   if (video) URL.revokeObjectURL(video.src);
   lab.rereading = null;
-  $('reread').textContent = 'Reread jerseys';
+  $('reread').textContent = 'Reread players';
   say('record-state', message);
   if (lab.rec === rec) resplit(); else updateButtons();
 }
@@ -534,6 +553,7 @@ function prepare() {
   nameFromStats();
   showTeams();
   lab.teamed = splitNow();
+  lab.solver = null;
   lab.index = 0;
   // the first player still to place, if any (not found at the start), else the first
   const started = new Set(lab.rec.frames[0]?.players.map(p => p.player_id));
@@ -548,6 +568,7 @@ const splitNow = () => withTeams(lab.rec, {jerseys: $('new-jerseys').checked ? '
 function resplit() {
   if (!lab.rec) return;
   lab.teamed = splitNow();
+  lab.solver = null;
   rerun();
 }
 
@@ -563,8 +584,38 @@ function rerun() {
     lab.result = null;
     say('look-state', error.message);
   }
+  clearTimeout(lab.solving);
+  lab.solving = lab.result && $('solve').checked ? setTimeout(solveNow, 30) : null;   // the click shows first
   render();
 }
+
+/** The whole point worked out at once from the marks (solver.js), in place of the tracker's paths. */
+function solveNow() {
+  lab.solving = null;
+  try {
+    lab.solver ??= createSolver(lab.teamed);
+    const frames = $('correct').checked ? lab.rec.frames : lab.rec.frames.slice(0, 1);
+    lab.result = solved(lab.teamed, lab.result, lab.solver, frames);
+    scoreHidden(lab.result, lab.solver.hidden(lab.rec.frames));
+  } catch (error) {
+    say('look-state', `The whole-point tracking failed: ${error.message}`);
+    return;
+  }
+  render();
+}
+
+/** Scores the solver a mark at a time between other work, until the marks or settings change. */
+function scoreHidden(result, scores) {
+  if (lab.result !== result) return;
+  const until = performance.now() + 40;
+  let score;
+  do score = scores.next(); while (!score.done && performance.now() < until);
+  if (!score.done) result.whole = score.value;
+  renderScore();
+  if (!score.done) setTimeout(scoreHidden, 60, result, scores);
+}
+
+$('solve').addEventListener('change', rerun);
 
 $('correct').addEventListener('change', () => { $('fill').disabled = !$('correct').checked; rerun(); });
 $('fill').addEventListener('change', rerun);
@@ -618,7 +669,7 @@ function drawOverlay(ctx, stage) {
   const entry = resultAt(here.t);
   for (const [id, at] of entry?.placed ?? []) {
     const person = here.people[at.index];
-    const how = at.faint ? ' (faint)' : at.shared ? ' (shared)' : at.behind ? ' (behind)' : at.filled ? ' ↶' : '';
+    const how = at.faint ? ' (faint)' : at.shared ? ' (shared)' : at.behind ? ' (behind)' : at.filled ? ' ↶' : at.doubt ? ' ?' : '';
     tag(ctx, stage.toScreen(person.u, person.box.y), shortOf(id) + how, colorOf(id), false);
   }
   for (const [id, spot] of entry?.coasting ?? []) {
@@ -795,7 +846,7 @@ $('next-stop').addEventListener('click', () => goToStop(1));
 function goToStop(direction) {
   const here = look();
   if (!here || !lab.result) return;
-  const times = lab.result.events.filter(e => e.kind === 'lost' || e.kind === 'pair').map(e => e.t);
+  const times = lab.result.events.filter(e => ['lost', 'pair', 'doubt'].includes(e.kind)).map(e => e.t);
   const t = direction > 0 ? times.find(x => x > here.t + 1e-6) : times.findLast(x => x < here.t - 1e-6);
   if (t != null) goTo(lab.teamed.looks.findIndex(l => Math.abs(l.t - t) < 1e-6));
 }
@@ -815,6 +866,50 @@ function togglePlay() {
   $('play').textContent = lab.playing ? '❚❚' : '▶';
 }
 
+// ---- checks: a few moments, spread through the point, where everyone is put right
+
+$('next-check').addEventListener('click', goToCheck);
+$('all-right').addEventListener('click', confirmAll);
+
+function goToCheck() {
+  const next = lab.rec && nextCheck(lab.rec);
+  if (next) goTo(lab.teamed.looks.findIndex(l => l.t === next.t));
+}
+
+/** Marks everyone where they're shown at this look (those already marked here stay as marked). */
+function confirmAll() {
+  const here = look(), entry = here && resultAt(here.t);
+  if (!entry || lab.solving) return;
+  let frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  const players = [...(frame?.players ?? [])];
+  for (const [id, at] of entry.placed) {
+    if (players.some(p => p.player_id === id)) continue;
+    const person = here.people[at.index];
+    players.push({player_id: id, u: person.u, v: person.v});
+  }
+  if (!players.length) return;
+  if (frame) frame.players = players;
+  else {
+    frame = {time_s: here.t, players};
+    lab.rec.frames.push(frame);
+    lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
+  }
+  lab.rec.picked = false;
+  lab.teamed.frames = lab.rec.frames;
+  rerun();
+}
+
+function renderCheck(entry) {
+  const next = nextCheck(lab.rec);
+  $('next-check').disabled = !next;
+  $('all-right').disabled = !entry || !!lab.solving;
+  const frame = lab.rec.frames.find(f => Math.abs(f.time_s - look().t) < 1e-6);
+  const unmarked = lab.rec.players.filter(id => !frame?.players.some(p => p.player_id === id));
+  say('check-state', lab.solving ? 'Working out the paths…'
+    : frame && unmarked.length && unmarked.length < lab.rec.players.length ? `Marked here: all but ${unmarked.map(shortOf).join(', ')}.`
+      : next ? `Longest stretch without a check: ${Math.round(next.gap)} s${next.gap <= 15 ? ' (short enough: more checks add little)' : ''}.` : '');
+}
+
 $('strip').addEventListener('click', event => {
   if (!lab.teamed) return;
   const rect = event.target.getBoundingClientRect();
@@ -832,6 +927,10 @@ document.addEventListener('keydown', event => {
   } else if (/^[ad]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     goToStop(event.key.toLowerCase() === 'd' ? 1 : -1);
+  } else if (/^[ce]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey && lab.teamed) {
+    event.preventDefault();
+    if (event.key.toLowerCase() === 'c') goToCheck();
+    else confirmAll();
   } else if (/^[1-9]$/.test(event.key) && lab.rec?.players[Number(event.key) - 1]) {
     lab.selected = lab.rec.players[Number(event.key) - 1];
     render();
@@ -881,6 +980,7 @@ function render() {
   const ours = here.people.filter(p => p.team === 'us').length;
   say('look-state', `Look ${lab.index + 1} of ${lab.teamed.looks.length}: ${here.people.length} people found, ${ours} in your colour.` +
     (entry ? ` ${entry.placed.size} players on someone, ${entry.coasting.size} carried on unseen.` : ' (the start)'));
+  renderCheck(entry);
   renderScore();
   renderPlayers(entry);
   renderEvents();
@@ -911,6 +1011,11 @@ function renderScore() {
     const cls = hb && h.filled !== hb.filled ? (h.filled > hb.filled ? 'better' : 'worse') : '';
     html += `<span title="Each mark hidden in turn: players right there running forward from the mark before, then with the fill back from the mark after">hidden marks right (forward → filled)</span>` +
       `<span class="${cls}">${show(h)}</span><span class="muted">${hb ? show(hb) : ''}</span>`;
+  }
+  const whole = lab.result?.whole;
+  if (whole?.of) {
+    html += `<span title="Each mark hidden in turn, and the point around it worked out again from the marks either side">hidden marks right (whole point at once)</span>` +
+      `<span class="${h && whole.right > h.filled ? 'better' : ''}">${whole.right} of ${whole.of}${whole.done < 1 ? ' …' : ''}</span><span></span>`;
   }
   $('score').innerHTML = html;
 }
@@ -964,7 +1069,7 @@ function renderStrip() {
   const ctx = canvas.getContext('2d');
   const looks = lab.teamed.looks;
   const x = t => (t - looks[0].t) / Math.max(1e-6, looks.at(-1).t - looks[0].t) * (w - 2) + 1;
-  const colors = {jump: '#f07070', outside: '#f07070', lost: '#f0a050', pair: '#f0a050', mark: '#57c78a'};
+  const colors = {jump: '#f07070', outside: '#f07070', lost: '#f0a050', pair: '#f0a050', doubt: '#f0a050', mark: '#57c78a'};
   for (const event of lab.result?.events ?? []) {
     ctx.fillStyle = colors[event.kind];
     ctx.fillRect(x(event.t) - 1, event.kind === 'jump' || event.kind === 'outside' ? 2 : 14, 2, 12);

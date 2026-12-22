@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as F from '../src/field_calibration.js';
+import {createSolver, nextCheck, solved} from '../lab/solver.js';
+import {learnLooks, lookOf, covered, hasLooks, PATCH} from '../lab/looks.js';
+import {replay, KIND} from '../lab/replay.js';
+import {PERSON_YARDS} from '../src/line_placement.js';
+
+// the made-up camera from the calibration tests
+const size = F.DEFAULT_FIELD;
+const fit = {lens: F.DEFAULT_LENS, field: size, rotation: null, centre: [55, -7, 6]};
+{
+  const m = (a, b) => a.map(r => [0, 1, 2].map(c => r[0] * b[0][c] + r[1] * b[1][c] + r[2] * b[2][c]));
+  fit.rotation = m(m(F.rotation([0, 0, 0.03]), F.rotation([-0.2, 0, 0])), [[1, 0, 0], [0, 0, 1], [0, -1, 0]]);
+}
+
+function person(x, y, team = 'us') {
+  const feet = F.fieldToPixel(fit, {x, y}), lens = feet.v >= F.PANORAMA / 2 ? 1 : 0;
+  const head = F.fieldToPixels(fit, {x, y, z: PERSON_YARDS}).find(v => v.lens === lens);
+  const h = Math.hypot(head.u - feet.u, head.v - feet.v);
+  return {x, y, u: feet.u, v: feet.v, lens, expected: h, team, box: {x: feet.u - h * 0.2, y: feet.v - h, w: h * 0.4, h, score: 0.9}};
+}
+/** A recording from people's paths: [[id, team, t → {x, y} or null]]; marks: [[look, [ids]]]. */
+function point(paths, count, marks) {
+  const looks = Array.from({length: count}, (_, l) => ({t: l / 4, people: paths.map(([, team, at]) => ({at: at(l / 4), team}))
+    .filter(p => p.at).map(p => person(p.at.x, p.at.y, p.team))}));
+  const spot = (id, l) => { const at = paths.find(p => p[0] === id)[2](l / 4), px = F.fieldToPixel(fit, at); return {player_id: id, u: px.u, v: px.v}; };
+  return {kind: KIND, version: 1, fit, size, players: paths.filter(p => p[1] === 'us').map(p => p[0]), looks,
+    frames: marks.map(([l, ids]) => ({time_s: l / 4, players: ids.map(id => spot(id, l))}))};
+}
+/** Looks where the solver has this player right. */
+function right(rec, placed, id, at) {
+  return rec.looks.filter((look, l) => {
+    const mine = placed[l].get(id), truth = at(look.t);
+    return mine && truth && Math.hypot(look.people[mine.index].x - truth.x, look.people[mine.index].y - truth.y) < 0.1;
+  }).length;
+}
+
+test('two players whose paths cross keep their own, as neither turns', () => {
+  const a = t => ({x: 40 + 4 * t, y: 18}), b = t => ({x: 60 - 4 * t, y: 18.6});
+  const rec = point([['A', 'us', a], ['B', 'us', b]], 21, [[0, ['A', 'B']]]);
+  const {placed} = createSolver(rec, {looks: 0}).solve(rec.frames);
+  assert.ok(right(rec, placed, 'A', a) >= 20);
+  assert.ok(right(rec, placed, 'B', b) >= 20);
+});
+
+test('a later mark puts right who came before it', () => {
+  // A stops being found just as someone else in our colour turns up nearby
+  const a = t => (t > 1 && t < 2 ? null : {x: 40 + 3 * t, y: 15}), c = t => (t > 1 ? {x: 43 + 3 * (t - 1), y: 20 + 3 * (t - 1)} : null);
+  const alone = point([['A', 'us', a], ['C', 'us', c]], 17, [[0, ['A']]]);
+  const marked = {...alone, frames: [...alone.frames, point([['A', 'us', a]], 17, [[16, ['A']]]).frames[0]]};
+  const {placed} = createSolver(marked, {looks: 0}).solve(marked.frames);
+  assert.equal(right(marked, placed, 'A', a), 14);   // every look they were found at
+  const {carried} = createSolver(marked, {looks: 0}).solve(marked.frames);
+  assert.ok(Math.abs(carried[6].get('A').x - 44.5) < 0.1);   // and carried on between
+});
+
+test('a player misread as the other team for a moment is kept; an opponent alongside is not taken', () => {
+  const a = t => ({x: 40 + 3 * t, y: 15}), d = t => ({x: 40 + 3 * t, y: 17.5});
+  const rec = point([['A', 'us', a], ['D', 'them', d]], 17, [[0, ['A']]]);
+  for (const l of [6, 7]) rec.looks[l].people[0].team = 'them';
+  const {placed} = createSolver(rec, {looks: 0}).solve(rec.frames);
+  assert.equal(right(rec, placed, 'A', a), 17);
+});
+
+test('marks of only some players hold for those players only', () => {
+  const a = t => ({x: 30 + 3 * t, y: 10}), b = t => ({x: 30 + 3 * t, y: 25});
+  const rec = point([['A', 'us', a], ['B', 'us', b]], 25, [[0, ['A', 'B']], [12, ['A']]]);
+  const {placed} = createSolver(rec, {looks: 0}).solve(rec.frames);
+  assert.equal(right(rec, placed, 'A', a), 25);
+  assert.equal(right(rec, placed, 'B', b), 25);
+});
+
+test('hidden marks are scored without knowing them, a mark at a time', () => {
+  const a = t => ({x: 30 + 3 * t, y: 10}), b = t => ({x: 30 + 3 * t, y: 25});
+  const rec = point([['A', 'us', a], ['B', 'us', b]], 25, [[0, ['A', 'B']], [8, ['A', 'B']], [16, ['A']], [24, ['A', 'B']]]);
+  const solver = createSolver(rec, {looks: 0});
+  solver.solve(rec.frames);
+  const scores = [...solver.hidden(rec.frames)].map(s => s);
+  assert.equal(scores.length, 2);
+  assert.deepEqual(scores.at(-1), {right: 3, of: 3, done: 1});
+  // a mark on the wrong person is not found there
+  const wrong = structuredClone(rec);
+  [wrong.frames[1].players[0].u, wrong.frames[1].players[0].v] = [rec.frames[1].players[1].u, rec.frames[1].players[1].v];
+  assert.equal([...solver.hidden(wrong.frames)].at(-1).right, 2);
+});
+
+test('the lab shows the solver\'s paths, and where the tracker disagrees as doubts', () => {
+  const a = t => ({x: 30 + 3 * t, y: 10}), b = t => ({x: 30 + 3 * t, y: 25});
+  const rec = point([['A', 'us', a], ['B', 'us', b]], 17, [[0, ['A', 'B']]]);
+  const live = replay(rec), solver = createSolver(rec, {looks: 0});
+  const agreed = solved(rec, live, solver, rec.frames);
+  assert.equal(agreed.events.length, 0);
+  assert.equal(agreed.tracks.get('A').length, 16);
+  // the tracker on B's person instead of A's for a second
+  for (const entry of live.looks.slice(4, 8)) entry.placed.set('A', entry.placed.get('B'));
+  const shown = solved(rec, live, solver, rec.frames);
+  assert.deepEqual(shown.events.map(e => [e.kind, e.t, e.ids]), [['doubt', live.looks[4].t, ['A']]]);
+  assert.equal(shown.looks[5].placed.get('A').doubt, true);
+  assert.equal(shown.looks[9].placed.get('A').doubt, false);
+});
+
+test('the next check is in the middle of the longest stretch without one', () => {
+  const looks = Array.from({length: 81}, (_, l) => ({t: l / 4, people: []}));
+  const everyone = ['1', '2', '3', '4', '5', '6', '7'].map(player_id => ({player_id}));
+  const rec = frames => ({players: everyone.map(p => p.player_id), looks, frames});
+  assert.deepEqual(nextCheck(rec([{time_s: 0, players: everyone}])), {gap: 20, t: 12});
+  const two = nextCheck(rec([{time_s: 0, players: everyone}, {time_s: 12, players: everyone}]));
+  assert.deepEqual(two, {gap: 12, t: 6});
+  // one player put right isn't a check
+  assert.equal(nextCheck(rec([{time_s: 0, players: everyone}, {time_s: 12, players: everyone.slice(0, 1)}])).gap, 20);
+});
+
+test('players who look different are told apart, whichever half of the panorama they are in', () => {
+  const patch = (shirt, shorts) => Array.from({length: PATCH.width * PATCH.height}, (_, i) => [...(i < 64 ? shirt : shorts), 255]).flat();
+  const examples = [];
+  const wobble = i => (i * 7) % 11 - 5;
+  const some = (id, shorts, lens, i) => ({id, person: {lens, expected: 40, box: {x: 0, y: 0, w: 16, h: 40, score: 0.9},
+    look: lookOf(patch([200 + wobble(i) - lens * 40, 200 + wobble(i + 3) - lens * 40, 200 - lens * 40], shorts.map(v => v + wobble(i + 5) - lens * 20)))}});
+  for (let i = 0; i < 40; i++) examples.push(some('A', [40, 40, 40], i % 2, i), some('B', [150, 60, 60], i % 2, i));
+  const costs = learnLooks(examples, ['A', 'B']);
+  for (const lens of [0, 1]) {
+    const seen = costs(some('B', [150, 60, 60], lens, 77).person);
+    assert.ok(seen.get('B') < 0.1 && seen.get('A') > 2);
+  }
+  assert.equal(costs({lens: 0, box: {}}), null);
+  assert.equal(learnLooks(examples.slice(0, 20), ['A', 'B']), null);
+});
+
+test('overlapped people get no look, and recordings say whether they have any', () => {
+  const box = (x, y) => ({box: {x, y, w: 16, h: 40}});
+  const people = [box(0, 0), box(10, 5), box(100, 0)];
+  assert.deepEqual(people.map(p => covered(p, people)), [true, true, false]);
+  assert.equal(hasLooks({looks: [{people}]}), false);
+  assert.equal(hasLooks({looks: [{people: [{...people[2], look: [1]}]}]}), true);
+});
