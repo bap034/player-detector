@@ -11,7 +11,7 @@ import {canSkipGrass, hasShirts, shirtLab} from './jerseys.js';
 import {badges, byPerson, inkOn, place} from './labels.js';
 import {PATCH, covered, hasLooks, lookOf} from './looks.js';
 import {endAt, endOf, isAfter, pointOf, upToEnd, withEnd} from './point_end.js';
-import {checkOf, progress} from './checks.js';
+import {checkOf, doubled, progress, whileMarking} from './checks.js';
 import {createSolver, nextCheck, solved} from './solver.js';
 import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
 
@@ -590,8 +590,18 @@ function resplit() {
 
 $('new-jerseys').addEventListener('change', resplit);
 
+/**
+ * After a mark: only drawn for now. Working out the paths takes a second or more, and one go for all the marks
+ * at a look gives the same result: on Everyone's right, or on moving to another look.
+ */
+function waitToWorkOut() {
+  lab.pending = look().t;
+  render();
+}
+
 function rerun() {
   if (!lab.teamed) return;
+  lab.pending = null;
   lab.tracked.frames = upToEnd(lab.rec).frames;
   const correct = $('correct').checked, fill = $('fill').checked;
   try {
@@ -623,7 +633,7 @@ function solveNow() {
 
 /** Scores the solver a mark at a time between other work, until the marks or settings change. */
 function scoreHidden(result, scores) {
-  if (lab.result !== result) return;
+  if (lab.result !== result || lab.pending != null) return;
   const until = performance.now() + 40;
   let score;
   do score = scores.next(); while (!score.done && performance.now() < until);
@@ -658,7 +668,14 @@ function openStage() {
 new ResizeObserver(() => lab.stage?.fitView()).observe($('stage'));
 
 const look = () => lab.teamed?.looks[lab.index] ?? null;
-const resultAt = t => lab.result?.looks.find(entry => Math.abs(entry.t - t) < 1e-6) ?? null;
+const resultAt = t => {
+  const entry = lab.result?.looks.find(e => Math.abs(e.t - t) < 1e-6) ?? null;
+  if (!entry || lab.pending !== t) return entry;
+  const people = lab.teamed.looks.find(l => l.t === t).people;
+  const on = p => { const i = people.findIndex(q => Math.hypot(q.u - p.u, q.v - p.v) < 0.1); return i < 0 ? null : i; };
+  const frame = lab.rec.frames.find(f => Math.abs(f.time_s - t) < 1e-6);
+  return whileMarking(entry, new Map((frame?.players ?? []).map(p => [p.player_id, on(p)])));
+};
 const colorOf = id => COLORS[Math.max(0, lab.rec.players.indexOf(id)) % COLORS.length];
 // without the stats a player is only an id: their place in the list reads better
 const nameOf = id => lab.names.get(String(id)) ?? (String(id).length > 8 ? `Player ${lab.rec.players.indexOf(id) + 1}` : String(id));
@@ -796,13 +813,14 @@ function mark(u, v, id = lab.selected) {
   }
   // two players can be marked on one box: two standing together are often found as one
   frame.players = frame.players.filter(p => p.player_id !== id).concat({player_id: id, ...spot});
+  if (frame.fine) frame.fine = frame.fine.filter(other => other !== id);
   countCheck(frame);
   lab.rec.picked = false;
   if (frame === lab.rec.frames[0]) lab.rec.startChecked = true;
   // the next one to suggest: the first not marked here yet
   const done = new Set(frame.players.map(p => p.player_id));
   lab.selected = lab.rec.players.find(p => !done.has(p)) ?? id;
-  rerun();
+  waitToWorkOut();
 }
 
 $('map').addEventListener('click', event => {
@@ -904,7 +922,7 @@ function unmark(id) {
   countCheck(frame);
   lab.rec.picked = false;
   if (!frame.players.length && frame !== lab.rec.frames[0]) lab.rec.frames.splice(lab.rec.frames.indexOf(frame), 1);
-  rerun();
+  waitToWorkOut();
 }
 
 // ---- moving through the looks
@@ -914,7 +932,8 @@ function goTo(index) {
   if (!lab.teamed) return;
   lab.index = Math.max(0, Math.min(lab.teamed.looks.length - 1, index));
   lab.stage?.seek(look().t);
-  render();
+  if (lab.pending != null && lab.pending !== look().t) rerun();   // marks left behind: now they count
+  else render();
 }
 
 $('back').addEventListener('click', () => goTo(lab.index - 1));
@@ -967,6 +986,7 @@ function keepShown(here, frame) {
 }
 
 function countCheck(frame) {
+  if (frame.fine) frame.fine = frame.fine.filter(id => frame.players.some(p => p.player_id === id));
   if (lab.shown.known && frame !== lab.rec.frames[0]) frame.check = checkOf(lab.rec, frame, lab.shown.at, lab.shown.base);
 }
 
@@ -994,7 +1014,32 @@ function confirmAll() {
   rerun();
 }
 
+/** Two players marked on one person: a note to look again, slips first. */
+function renderDoubled() {
+  const list = doubled({...lab.teamed, frames: lab.rec.frames, point: lab.rec.point}, t => resultAt(t)?.placed);
+  $('doubled').hidden = !list.length;
+  $('doubled').innerHTML = list.length ? `<span class="muted">Two marked on one person, worth a second look:</span>` + list.map(({t, ids, near}) => {
+    const why = near == null ? 'Nobody else in your colour is close by, so they may well be together'
+      : `Someone in your colour ${Math.max(1, Math.round(near))} yd away has no name: could one of them be there?`;
+    return `<span class="one ${near == null ? '' : 'slip'}" data-t="${t}" data-ids="${escape(JSON.stringify(ids))}">` +
+      `<button data-go title="${why}">${clock(t)}.${String(Math.round((t % 1) * 100)).padStart(2, '0')} ${ids.map(chip).join('')}${near == null ? '' : ' ?'}</button>` +
+      `<button data-fine title="They really are together: take it off the list" aria-label="They really are together">✓</button></span>`;
+  }).join('') : '';
+}
+
+$('doubled').addEventListener('click', event => {
+  const item = event.target.closest('[data-t]');
+  if (!item) return;
+  const t = Number(item.dataset.t);
+  if (event.target.closest('[data-fine]')) {
+    const frame = lab.rec.frames.find(f => Math.abs(f.time_s - t) < 1e-6);
+    frame.fine = [...new Set([...(frame.fine ?? []), ...JSON.parse(item.dataset.ids)])];
+    renderDoubled();
+  } else if (event.target.closest('[data-go]')) goTo(lab.teamed.looks.findIndex(l => Math.abs(l.t - t) < 1e-6));
+});
+
 function renderCheck(entry) {
+  renderDoubled();
   const next = nextCheck(lab.rec);
   $('next-check').disabled = !next;
   $('all-right').disabled = !entry || !!lab.solving;
@@ -1010,6 +1055,7 @@ function renderCheck(entry) {
   $('check-count').classList.toggle('enough', done.enough);
   const stretch = `Longest stretch without a check: ${done.gap < 10 ? Math.round(done.gap * 10) / 10 : Math.round(done.gap)} s.`;
   say('check-state', lab.solving ? 'Working out the paths…'
+    : lab.pending != null ? `${entry?.moved?.length ? `${entry.moved.map(shortOf).join(', ')}: mark them too, or leave it to the tracker. ` : ''}Put anyone else who's wrong right, then tap E.`
     : frame && unmarked.length && unmarked.length < lab.rec.players.length ? `Marked here: all but ${unmarked.map(shortOf).join(', ')}. ${stretch}`
       : done.enough ? `${stretch} ${done.recent ? `${done.recent.right} of the last ${done.recent.of} players marked were already right. ` : ''}More checks add little; D steps through the doubts left.`
         : `${stretch}${last ? ` ${last}.` : ''}`);
@@ -1217,7 +1263,7 @@ function renderPlayers(entry) {
   const together = byPerson(entry?.placed ?? new Map(), lab.rec.players);
   const over = isAfter(lab.rec, here.t);
   $('players').innerHTML = lab.rec.players.map(id => {
-    const state = marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.has(id) ? 'not seen'
+    const state = marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.moved?.includes(id) ? 'worked out next' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.has(id) ? 'not seen'
       : over ? 'point over' : 'missing: click them';
     const others = (together.get(entry?.placed.get(id)?.index) ?? []).filter(other => other !== id);
     const sharing = others.length ? ` <span class="with">shares a box with ${others.map(chip).join('')}</span>` : '';

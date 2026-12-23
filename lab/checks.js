@@ -3,7 +3,7 @@
 // gain. The time between checks isn't enough to go by (the short point was at 73% with checks 12 s apart);
 // how many players were already right when a check was made is, as the tracking then holds by itself.
 // Stopping by the rule below took 6-9 checks on the one (90-92%) and 5 on the other (94-95%). Pure, no DOM.
-import {nextCheck} from './solver.js';
+import {nextCheck, SOLVER} from './solver.js';
 import {upToEnd} from './point_end.js';
 
 export const ENOUGH = {
@@ -61,4 +61,54 @@ export function progress(whole) {
   const stretches = times.slice(1).map((to, k) => ({from: times[k], to, long: to - times[k] > ENOUGH.gap}));
   return {count: checks.length, gap, stretches, last: known.length ? sum(known.slice(-1)) : null,
     recent: known.length ? sum(recent) : null, enough, more: enough ? 0 : Math.max(1, far, proof)};
+}
+
+/**
+ * Who's on whom at a look while marks made there wait to be worked out: players marked are where they were
+ * marked, and anyone shown on a person someone else was just put on is left out (moved), so that Everyone's
+ * right doesn't fix them there. Two already shown sharing that person still do.
+ * entry: the look's result; marks: Map id → the person's index (null: on nobody found).
+ */
+export function whileMarking(entry, marks) {
+  const placed = new Map(entry.placed), moved = [];
+  for (const [id, at] of entry.placed) {
+    const taken = [...marks].some(([other, index]) => index === at.index && entry.placed.get(other)?.index !== index);
+    if (!marks.has(id) && taken) { placed.delete(id); moved.push(id); }
+  }
+  for (const [id, index] of marks) {
+    if (index == null) placed.delete(id);
+    else if (placed.get(id)?.index !== index) placed.set(id, {index});
+  }
+  return {...entry, placed, moved};
+}
+
+const NEAR = 10;   // yards
+
+/**
+ * Marks to look at again: two or more players marked on one person. Often right (two together are found as
+ * one), so only a note: boxes tall enough for two are left out, as are those said to be right (frame.fine).
+ * near: how far away (yards) someone in our colour stands with nobody's name, the sign of a slip, or null.
+ * rec: with teams; shownAt: t → Map id → {index} of who's shown there. [{t, index, ids, near}], slips first.
+ */
+export function doubled(rec, shownAt = () => null) {
+  const out = [], looks = new Map(rec.looks.map(look => [Math.round(look.t * 1000), look]));
+  const inside = p => p.x > -1 && p.y > -1 && p.x < rec.size.length + 1 && p.y < rec.size.width + 1;
+  for (const frame of upToEnd(rec).frames) {
+    const look = looks.get(Math.round(frame.time_s * 1000));
+    if (!look) continue;
+    const on = new Map();
+    for (const p of frame.players) {
+      const index = look.people.findIndex(q => Math.hypot(q.u - p.u, q.v - p.v) < 0.1);
+      if (index >= 0) on.set(index, [...(on.get(index) ?? []), p.player_id]);
+    }
+    const named = new Set([...on.keys(), ...[...shownAt(frame.time_s)?.values() ?? []].map(at => at.index)]);
+    for (const [index, ids] of on) {
+      const p = look.people[index];
+      if (ids.length < 2 || ids.every(id => frame.fine?.includes(id)) || p.box.h >= SOLVER.tall * (p.expected ?? Infinity)) continue;
+      const gaps = look.people.filter((q, i) => !named.has(i) && q.team === 'us' && (q.box.score ?? 1) >= SOLVER.sure && inside(q))
+        .map(q => Math.hypot(q.x - p.x, q.y - p.y)).filter(d => d <= NEAR);
+      out.push({t: frame.time_s, index, ids, near: gaps.length ? Math.min(...gaps) : null});
+    }
+  }
+  return out.sort((a, b) => (b.near != null) - (a.near != null) || a.t - b.t);
 }

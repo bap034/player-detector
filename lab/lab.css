@@ -75,6 +75,13 @@ body.dropping::after { content: 'Drop the panorama, points export, stats or a re
 .who-pop .note:empty { display: none; }
 .who-pop button.here .name { color: #57c78a; font-weight: 600; }
 .lab-check { margin-top: 6px; }
+/* marks to look at again: a note, never in the way */
+.lab-doubled { flex-wrap: wrap; font-size: 12px; margin-top: 6px; }
+.lab-doubled[hidden] { display: none; }
+.lab-doubled .one { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.lab-doubled .one.slip { border-color: #f0a050; }
+.lab-doubled .one button { border: 0; border-radius: 0; background: none; font-size: 12px; padding: 2px 6px; }
+.lab-doubled .one button:hover { background: var(--panel); }
 #check-bar { width: 90px; height: 8px; accent-color: #f0a050; }
 #check-bar.enough { accent-color: #57c78a; }
 #check-count { font-weight: 600; white-space: nowrap; }

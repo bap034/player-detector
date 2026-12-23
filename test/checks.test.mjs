@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkOf, progress} from '../lab/checks.js';
+import {checkOf, doubled, progress, whileMarking} from '../lab/checks.js';
 
 const ids = ['1', '2', '3', '4', '5', '6', '7'];
 const all = ids.map((player_id, i) => ({player_id, u: i * 50, v: 10}));
@@ -57,4 +57,37 @@ test('nothing checked yet; one player put right is not a check; nothing after th
   one.frames.push({time_s: 30, players: all.slice(0, 1), check: {n: 1, fixed: 1}});
   assert.equal(progress(one).count, 0);
   assert.equal(progress(rec([[10, 0], [50, 0]], {point: {end_s: 20}})).count, 1);
+});
+
+test('while marking: marks show at once, and whoever was shown there is left out rather than confirmed', () => {
+  const entry = {t: 5, coasting: new Map(), placed: new Map([['1', {index: 0}], ['2', {index: 1, doubt: true}], ['3', {index: 2}], ['4', {index: 2}]])};
+  // 1 is really where 2 is shown
+  const one = whileMarking(entry, new Map([['1', 1]]));
+  assert.deepEqual([...one.placed].map(([id, at]) => [id, at.index]), [['1', 1], ['3', 2], ['4', 2]]);
+  assert.deepEqual(one.moved, ['2']);
+  // then 2 is put right too
+  const two = whileMarking(entry, new Map([['1', 1], ['2', 0]]));
+  assert.deepEqual([two.placed.get('1').index, two.placed.get('2').index, two.moved], [1, 0, []]);
+  // marked where they already are, sharing: the other one stays
+  assert.deepEqual(whileMarking(entry, new Map([['3', 2]])).moved, []);
+  assert.equal(whileMarking(entry, new Map([['1', null]])).placed.has('1'), false);
+  assert.equal(entry.placed.get('1').index, 0);   // the result itself isn't changed
+});
+
+test('two marked on one person are noted, slips first; tall boxes and those said to be right are not', () => {
+  const at = (x, y, h = 40, team = 'us') => ({x, y, u: x * 10, v: y * 10, team, expected: 40, box: {h, score: 0.9}});
+  const on = (id, p) => ({player_id: id, u: p.u, v: p.v});
+  const people = [at(20, 10), at(26, 10), at(80, 30), at(50, 20, 56), at(22, 12, 40, 'them')];
+  const rec = frames => ({size: {length: 110, width: 40}, looks: [0, 1, 2, 3].map(t => ({t, people})), frames});
+  const list = doubled(rec([
+    {time_s: 0, players: [on('1', people[0]), on('2', people[1])]},                          // each on their own
+    {time_s: 1, players: [on('1', people[2]), on('2', people[2])]},                          // nobody else near
+    {time_s: 2, players: [on('1', people[0]), on('2', people[0])]},                          // someone 6 yd away has no name
+    {time_s: 3, players: [on('1', people[3]), on('2', people[3])]},                          // a box for two
+  ]));
+  assert.deepEqual(list.map(d => [d.t, d.ids, d.near]), [[2, ['1', '2'], 6], [1, ['1', '2'], null]]);
+  const again = {time_s: 2, players: [on('1', people[0]), on('2', people[0])]};
+  assert.equal(doubled(rec([again]), () => new Map([['3', {index: 1}]]))[0].near, null);   // that one is 3
+  assert.deepEqual(doubled(rec([{...again, fine: ['1', '2']}])), []);
+  assert.equal(doubled(rec([{...again, fine: ['1']}])).length, 1);   // 2 was put there since
 });

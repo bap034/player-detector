@@ -300,6 +300,14 @@ top of the box puts a head, and a mark on the box can mean either. Before this t
 nearer the camera, so a fix lasted a look. On the third marked point, scored on the user's later marks: 73 → 93%
 right after 11 checks, and 18 → 6 more moments to fix; the other two points hardly change.
 
+Marks are only drawn at first; the paths are worked out once for all of them, on **Everyone's right** or on moving to
+another look. Until then, whoever was shown on the person just marked as someone else has no tag, so
+Everyone's right can't fix them in the wrong place.
+
+Two players marked on one person are listed under the checks as worth a second look: often right, so it's only a
+note. Boxes tall enough for two are left out, orange means someone in our colour within 10 yd has no name, and ✓
+takes one off the list.
+
 When to stop (`lab/checks.js`): each check keeps how many players were shown wrong before it. It says **Enough**
 once no stretch is longer than 17 s and at most 2 players were wrong in the last two checks (or with checks 8 s
 apart); until then, at least how many more. Against answers the checks didn't use, on two points of one game:
