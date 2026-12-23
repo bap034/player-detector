@@ -3,6 +3,7 @@
 // after, and finds each player's cheapest path through the people found: smooth, no faster than people run, in
 // their own jersey colour, and passing through every place they were marked. Players who want the same person
 // bargain for them (each round it costs more to share). Pure, no DOM.
+import {offAfter, playing} from './subs.js';
 import * as F from '../src/field_calibration.js';
 import {PERSON_YARDS} from '../src/line_placement.js';
 import {learnLooks} from './looks.js';
@@ -280,13 +281,15 @@ function knownColour(g, o, pins, looks) {
 
 /** All the players' paths between their marks: Map id → [people], in order. pins: Map id → [people]. */
 function bargain(g, o, pins, looks, first, last) {
+  // a player's path stops where they're subbed off, and starts again from their next mark
   const users = new Int16Array(g.people.length), grudge = new Float64Array(g.people.length), price = new Float64Array(g.people.length);
   const around = g.byLook.slice(first, last + 1).flat();
   const legs = [];
   for (const [id, list] of pins) {
     list.forEach((a, k) => {
-      const to = k + 1 < list.length ? g.people[list[k + 1]].l : last;
-      if (to > g.people[a].l) legs.push({id, a, b: list[k + 1] ?? null, last: to, path: [], before: k && legs.at(-1)?.id === id ? legs.at(-1) : null});
+      const off = g.lastOn(id, g.people[a].l), next = list[k + 1] != null && g.people[list[k + 1]].l <= off ? list[k + 1] : null;
+      const to = next != null ? g.people[next].l : Math.min(last, off);
+      if (to > g.people[a].l) legs.push({id, a, b: next, last: to, path: [], before: k && legs.at(-1)?.id === id ? legs.at(-1) : null});
       users[a]++;
     });
   }
@@ -338,6 +341,13 @@ export function createSolver(rec, options = {}) {
   const g = buildGraph(rec, o);
   const lookAt = new Map(rec.looks.map((look, l) => [Math.round(look.t * 1000), l]));
   const last = rec.looks.length - 1;
+  /** The last look a player on at look l is on for. */
+  g.lastOn = (id, l) => {
+    const off = rec.subs?.length ? offAfter(rec, id, rec.looks[l].t) : Infinity;
+    if (off === Infinity) return last;
+    const first = rec.looks.findIndex(look => look.t >= off - 1e-6);
+    return first < 0 ? last : first - 1;
+  };
   /** Who each mark is on: the nearest person found, within 1.5 yd. */
   const pinOf = (frame, player) => {
     const l = lookAt.get(Math.round(frame.time_s * 1000));
@@ -374,7 +384,7 @@ export function createSolver(rec, options = {}) {
       for (const path of paths.values()) for (const n of path) uses.set(box(n), (uses.get(box(n)) ?? 0) + 1);
       for (const [id, path] of paths) {
         path.forEach((n, k) => {
-          const a = g.people[n], b = g.people[path[k + 1]];
+          const a = g.people[n], next = g.people[path[k + 1]], b = next && next.l <= g.lastOn(id, a.l) ? next : null;
           placed[a.l].set(id, {index: a.index, faint: (a.p.box?.score ?? 1) < o.sure, shared: uses.get(box(n)) > 1, behind: false});
           // not found in between: carried on in a straight line
           for (let l = a.l + 1; b && l < b.l; l++) {
@@ -464,15 +474,17 @@ export function solved(rec, result, solver, frames) {
   return {...result, looks, tracks, events};
 }
 
+/** Whether a moment has enough marked to count as a check: most of the players on then. */
+export const isCheck = (rec, frame) => frame.players.length >= Math.ceil((rec.players ? playing(rec, frame.time_s).length : 7) * 0.6);
+
 /**
  * Where to check next: the middle of the longest stretch without a check (a moment with most of the players
  * marked). Evenly spread checks did as well as ones placed where the tracking looked doubtful.
  * {t, gap: seconds without a check}, or null.
  */
 export function nextCheck(rec) {
-  const most = Math.ceil((rec.players?.length ?? 7) * 0.6);
   const start = rec.frames[0].time_s, end = Math.min(rec.point?.end_s ?? Infinity, rec.looks.at(-1).t);
-  const times = [start, ...rec.frames.slice(1).filter(f => f.players.length >= most && f.time_s < end).map(f => f.time_s), end];
+  const times = [start, ...rec.frames.slice(1).filter(f => isCheck(rec, f) && f.time_s < end).map(f => f.time_s), end];
   let best = null;
   for (let k = 1; k < times.length; k++) {
     const gap = times[k] - times[k - 1];

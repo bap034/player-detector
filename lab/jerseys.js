@@ -8,6 +8,7 @@
 // - a jersey is remembered from look to look only for someone standing alone: in a crowd the memory passes to
 //   whoever is next to them.
 import {hexToRgb, medianLab, rgbToLab, splitTeams} from '../src/line_placement.js';
+import {emptySpots} from './subs.js';
 
 const YELLOWISH = 4;    // Lab b from here up: grass, skin (dark blue, white, grey and black jerseys are below)
 const AROUND = 0.05;   // either side of half, where the line between the teams is looked for
@@ -97,7 +98,7 @@ export function createHalfSplit(usHex, themHex, {size = null, unsure = 0.02, eno
 export function learnShirts(rec, {line = 6, fewest = 5, ridge = 15, sure = 0.3} = {}) {
   const ours = [], theirs = [], {size} = rec;
   for (const frame of rec.frames ?? []) {
-    if (frame.players.length < line || (rec.picked && frame === rec.frames[0])) continue;   // not a start the lab picked
+    if (frame.players.length < line || (rec.picked && frame === rec.frames[0]) || emptySpots(rec, frame.time_s).length) continue;   // not a start the lab picked, nor while someone of ours is going off or coming on
     const look = rec.looks.reduce((a, b) => (Math.abs(b.t - frame.time_s) < Math.abs(a.t - frame.time_s) ? b : a), rec.looks[0]);
     if (!look || Math.abs(look.t - frame.time_s) > 0.13) continue;
     const taken = new Set(frame.players.map(m => look.people.findIndex(p => Math.hypot(p.u - m.u, p.v - m.v) < 0.6)));

@@ -78,6 +78,15 @@ body.dropping::after { content: 'Drop the panorama, points export, stats or a re
 /* marks to look at again: a note, never in the way */
 .lab-doubled { flex-wrap: wrap; font-size: 12px; margin-top: 6px; }
 .lab-doubled[hidden] { display: none; }
+#players li.off { opacity: 0.5; }
+#players li.spot { border: 1px dashed #f0a050; border-radius: 5px; }
+#players .sub-off { visibility: hidden; font-size: 11px; padding: 0 5px; margin-left: 6px; }
+#players li:hover .sub-off, #players li.selected .sub-off, #players .sub-off:focus { visibility: visible; }
+.who-pop { max-height: 80vh; overflow-y: auto; }
+.who-pop .do { border-top: 1px solid var(--line); border-radius: 0; grid-template-columns: 1fr; }
+.who-pop .do + .do { border-top: 0; }
+.who-pop input { width: calc(100% - 16px); margin: 0 8px 6px; }
+.who-pop .roster { max-height: 45vh; overflow-y: auto; }
 .lab-doubled .one { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
 .lab-doubled .one.slip { border-color: #f0a050; }
 .lab-doubled .one button { border: 0; border-radius: 0; background: none; font-size: 12px; padding: 2px 6px; }

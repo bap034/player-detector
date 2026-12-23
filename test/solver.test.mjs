@@ -4,6 +4,7 @@ import * as F from '../src/field_calibration.js';
 import {behind, createSolver, nextCheck, solved, watching} from '../lab/solver.js';
 import {learnLooks, lookOf, covered, hasLooks, PATCH} from '../lab/looks.js';
 import {replay, KIND} from '../lab/replay.js';
+import {subOff, subOn} from '../lab/subs.js';
 import {PERSON_YARDS} from '../src/line_placement.js';
 
 // the made-up camera from the calibration tests
@@ -225,4 +226,28 @@ test('a player marked where they stand at the sideline is believed, for as long 
   const rec = point([['A', 'us', a], ['S', 'us', s]], 160, [[0, ['A']]]);
   assert.ok(watching(rec)[80].has(0));
   assert.equal(right(rec, createSolver(rec, {looks: 0}).solve(rec.frames).placed, 'A', a), 160);
+});
+
+test('two swapped mid-point: those off are followed no further, those on only from where they are marked', () => {
+  const still = (x, y) => () => ({x, y});
+  // A and B wait in the crowd at the sideline, then come on
+  const on = (x, from) => t => ({x, y: t < from ? 39 : Math.max(25, 39 - 3 * (t - from))});
+  const people = [['K', 'us', still(40, 20)], ['J', 'us', still(50, 12)], ['C', 'us', still(60, 15)], ['A', 'us', on(42, 12)], ['B', 'us', on(52, 13)]];
+  let rec = point(people, 120, [[0, ['K', 'J', 'C']], [20, ['K', 'J', 'C']], [100, ['C']]]);
+  rec = subOff(subOff({...rec, players: ['K', 'J', 'C']}, 10, 'K'), 11, 'J');
+  rec = subOn(subOn(rec, 15, 'A'), 16, 'B');
+  for (const [t, i, id] of [[15, 3, 'A'], [16, 4, 'B']]) {
+    const spot = rec.looks[t * 4].people[i];
+    rec.frames.push({time_s: t, players: [{player_id: id, u: spot.u, v: spot.v}]});
+  }
+  rec.frames.sort((x, y) => x.time_s - y.time_s);
+  const result = solved(rec, replay(rec), createSolver(rec, {looks: 0}), rec.frames);
+  const span = {K: [0, 10], J: [0, 11], C: [0, 99], A: [15, 99], B: [16, 99]};
+  for (const {t, placed, coasting} of result.looks) {
+    for (const [i, [id]] of people.entries()) {
+      const should = t >= span[id][0] && t < span[id][1];
+      assert.equal(placed.has(id) || coasting.has(id), should, `${id} at ${t}`);
+      if (should) assert.equal(placed.get(id).index, i, `${id} at ${t}`);
+    }
+  }
 });

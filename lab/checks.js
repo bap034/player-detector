@@ -3,7 +3,7 @@
 // gain. The time between checks isn't enough to go by (the short point was at 73% with checks 12 s apart);
 // how many players were already right when a check was made is, as the tracking then holds by itself.
 // Stopping by the rule below took 6-9 checks on the one (90-92%) and 5 on the other (94-95%). Pure, no DOM.
-import {nextCheck, SOLVER} from './solver.js';
+import {isCheck, nextCheck, SOLVER} from './solver.js';
 import {upToEnd} from './point_end.js';
 
 export const ENOUGH = {
@@ -13,16 +13,16 @@ export const ENOUGH = {
   close: 8,     // or checks this close together (those made before the lab counted who was wrong)
 };
 
-/** Players a check needs to count as one (as nextCheck has it). */
-const most = rec => Math.ceil((rec.players?.length ?? 7) * 0.6);
-
 /**
  * What a check found, kept with its frame: {n: the order it was made in, fixed: players shown wrong}.
  * before: Map id → {u, v} where players were shown before anyone was marked here; base: wrong ones already
  * counted at this look. Returns the frame's check.
  */
 export function checkOf(rec, frame, before, base = 0) {
+  // someone subbed on is nowhere until their first mark: not a mistake
+  const cameOn = id => rec.subs?.some(sub => sub.in === id) && !rec.frames.some(f => f !== frame && f.players.some(p => p.player_id === id));
   const wrong = frame.players.filter(p => {
+    if (cameOn(p.player_id)) return false;
     const shown = before.get(p.player_id);
     return !shown || Math.hypot(shown.u - p.u, shown.v - p.v) > 0.5;
   }).length;
@@ -37,7 +37,7 @@ export function checkOf(rec, frame, before, base = 0) {
  */
 export function progress(whole) {
   const rec = upToEnd(whole);
-  const checks = rec.frames.slice(1).filter(f => f.players.length >= most(rec));
+  const checks = rec.frames.slice(1).filter(f => isCheck(rec, f));
   const known = checks.filter(f => f.check).sort((a, b) => a.check.n - b.check.n);
   const sum = list => list.reduce((s, f) => ({right: s.right + f.players.length - f.check.fixed, of: s.of + f.players.length}), {right: 0, of: 0});
   const wrong = list => { const {right, of} = sum(list); return of - right; };
@@ -51,7 +51,7 @@ export function progress(whole) {
   for (const frames = [...rec.frames]; far < 99; far++) {
     const next = nextCheck({...rec, frames});
     if (!next || next.gap <= ENOUGH.gap) break;
-    frames.push({time_s: next.t, players: Array(most(rec))});
+    frames.push({time_s: next.t, players: Array(7)});
     frames.sort((a, b) => a.time_s - b.time_s);
   }
   const proof = holds ? 0 : recent.length && wrong(recent.slice(-1)) <= ENOUGH.wrong ? ENOUGH.last - 1 : ENOUGH.last;

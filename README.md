@@ -328,6 +328,15 @@ to them between any two marks. On a second take of the third point, scored on th
 after 11 checks, and 16 → 1 more moments to fix; the other recordings stay within about a point. Tried and left
 out: counting a jersey less when the person hasn't moved.
 
+**Substitutions** during the point, after an injury say (`lab/subs.js`): click the player and **Sub off**, or use
+**sub off** in the players' list. They're followed no further, any later marks of them are set aside, and their spot
+stays empty while people walk off and on. Once the new player is in play, click them and **Add player…**: the team's
+roster, those the stats have coming on in this point first (the stats don't say when); a name that isn't there can
+be typed. They're followed from there on, never back into the crowd they came out of. Several spots can be empty at
+once. The Substitutions row lists them: click a name there to change who it was, keeping the time and the marks; ×
+removes one that never happened. Kept in the recording (`subs`, `names`). When the stats have no line for the point,
+or not all seven, the places left (P1, P2…) are named with **Add player…** too.
+
 When to stop (`lab/checks.js`): each check keeps how many players were shown wrong before it. It says **Enough**
 once no stretch is longer than 17 s and at most 2 players were wrong in the last two checks (or with checks 8 s
 apart); until then, at least how many more. Against answers the checks didn't use, on two points of one game:

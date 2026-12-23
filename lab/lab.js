@@ -13,6 +13,7 @@ import {PATCH, covered, hasLooks, lookOf} from './looks.js';
 import {endAt, endOf, isAfter, pointOf, upToEnd, withEnd} from './point_end.js';
 import {checkOf, doubled, progress, whileMarking} from './checks.js';
 import {createSolver, nextCheck, solved} from './solver.js';
+import {changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, playing, subOff, subOn, removeOff, removeOn} from './subs.js';
 import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
 
 const $ = id => document.getElementById(id);
@@ -113,6 +114,9 @@ const LOAD = {
     lab.games = stats.games.filter(game => game.camera?.veo);
     lab.names = new Map(stats.games.flatMap(game => game.points.flatMap(point => [...(point.line ?? []), ...(point.opponentLine ?? [])]
       .map(player => [String(player.id), player.number ? `${player.number} ${player.name}` : player.name]))));
+    lab.library = data;
+    for (const p of (data.teams ?? []).flatMap(team => team.players ?? [])) if (!lab.names.has(String(p.id))) lab.names.set(String(p.id), p.number ? `${p.number} ${p.name}` : p.name);
+    addNames();
     $('game').innerHTML = lab.games.map((game, i) => `<option value="${i}">${escape([game.date, game.tournament, `${game.us ?? ''} vs ${game.opponent ?? ''}`].filter(Boolean).join(' · '))}</option>`).join('');
     $('game-pick').hidden = !lab.games.length;
     if (lab.rec) { showTeams(); prepare(); }
@@ -498,8 +502,8 @@ function download(text, name) {
 
 // ---- names from the stats
 
-/** The players of this recording's point in the stats (the team followed), or null. */
-function statsLine(rec) {
+/** This recording's point in the stats, or null. */
+function statsPointOf(rec) {
   const game = lab.games[Number($('game').value)];
   const start = rec?.point?.start_s;
   if (!game || start == null) return null;
@@ -513,7 +517,13 @@ function statsLine(rec) {
     statsPoint = game.points.filter(point => point.stats_s != null)
       .reduce((best, point) => !best || Math.abs(point.stats_s - start) < Math.abs(best.stats_s - start) ? point : best, null);
   }
-  const line = rec.following === 'them' ? statsPoint?.opponentLine : statsPoint?.line;
+  return statsPoint;
+}
+
+/** The players of this recording's point in the stats (the team followed), or null. */
+function statsLine(rec) {
+  const statsPoint = statsPointOf(rec);
+  const line = rec?.following === 'them' ? statsPoint?.opponentLine : statsPoint?.line;
   return line?.length ? line : null;
 }
 
@@ -528,6 +538,10 @@ function nameFromStats() {
   if (!line) return;
   const ids = new Map(rec.players.map((id, i) => [id, line[i] ? String(line[i].id) : id]));
   rec.players = rec.players.map(id => ids.get(id));
+  for (const sub of rec.subs ?? []) {
+    Object.assign(sub, {out: ids.get(sub.out) ?? sub.out, in: ids.get(sub.in) ?? sub.in});
+    for (const p of sub.dropped ?? []) p.player_id = ids.get(p.player_id) ?? p.player_id;
+  }
   for (const frame of rec.frames) frame.players = frame.players.map(p => ({...p, player_id: ids.get(p.player_id) ?? p.player_id}));
   rec.picked = false;
   rec.named = true;   // names given in no particular order: to be put right at the start
@@ -559,6 +573,7 @@ $('team').addEventListener('change', () => {
 // ---- running the tracker
 
 function prepare() {
+  addNames();
   lab.rec.frames.sort((a, b) => a.time_s - b.time_s);
   nameFromStats();
   showTeams();
@@ -679,7 +694,9 @@ const resultAt = t => {
   const people = lab.teamed.looks.find(l => l.t === t).people;
   const on = p => { const i = people.findIndex(q => Math.hypot(q.u - p.u, q.v - p.v) < 0.1); return i < 0 ? null : i; };
   const frame = lab.rec.frames.find(f => Math.abs(f.time_s - t) < 1e-6);
-  return whileMarking(entry, new Map((frame?.players ?? []).map(p => [p.player_id, on(p)])));
+  const still = new Map([...entry.placed].filter(([id]) => isOn(lab.rec, id, t)));   // not those just subbed off
+  const coasting = new Map([...entry.coasting].filter(([id]) => isOn(lab.rec, id, t)));
+  return whileMarking({...entry, placed: still, coasting}, new Map((frame?.players ?? []).map(p => [p.player_id, on(p)])));
 };
 const colorOf = id => COLORS[Math.max(0, lab.rec.players.indexOf(id)) % COLORS.length];
 // without the stats a player is only an id: their place in the list reads better
@@ -824,7 +841,7 @@ function mark(u, v, id = lab.selected) {
   if (frame === lab.rec.frames[0]) lab.rec.startChecked = true;
   // the next one to suggest: the first not marked here yet
   const done = new Set(frame.players.map(p => p.player_id));
-  lab.selected = lab.rec.players.find(p => !done.has(p)) ?? id;
+  lab.selected = playing(lab.rec, here.t).find(p => !done.has(p)) ?? id;
   waitToWorkOut();
 }
 
@@ -854,7 +871,12 @@ function askWho(u, v, x, y) {
   const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v)};
   const markedHere = new Set((frame?.players ?? []).filter(p => Math.hypot(p.u - spot.u, p.v - spot.v) < 1).map(p => p.player_id));
   const markedElse = new Set((frame?.players ?? []).map(p => p.player_id).filter(id => !markedHere.has(id)));
-  Object.assign(who, {u, v, ids: lab.rec.players});
+  Object.assign(who, {u, v, ids: playing(lab.rec, here.t)});
+  // Add player is for a place in the line with no name yet if they're on one here; else for an empty spot, if there
+  // is one; else for a place with no name that's not marked anywhere, or any
+  const empty = emptySpots(lab.rec, here.t).some(sub => sub.in == null);
+  const unnamed = who.ids.filter(isUnnamed), used = new Set(lab.rec.frames.flatMap(f => f.players.map(p => p.player_id)));
+  who.slot = unnamed.find(id => markedHere.has(id)) ?? unnamed.find(id => guess.has(id)) ?? (empty ? null : unnamed.find(id => !used.has(id)) ?? unnamed[0] ?? null);
   const first = [...guess][0];
   who.at = Math.max(0, who.ids.indexOf(guess.size && !markedHere.has(first) ? first : lab.selected));
   const pop = $('who');
@@ -865,7 +887,9 @@ function askWho(u, v, x, y) {
       return `<button type="button" data-i="${i}" class="${markedHere.has(id) ? 'here' : ''}">` +
         `<span class="key">${i < 9 ? i + 1 : ''}</span>${chip(id)}` +
         `<span class="name">${escape(plainName(id))}</span><span class="note">${notes}</span></button>`;
-    }).join('');
+    }).join('') +
+    (who.slot != null || empty ? '<button type="button" class="do" data-add="1">＋ Add player…</button>' : '') +
+    [...new Set([...guess, ...markedHere])].map(id => `<button type="button" class="do" data-off="${escape(String(id))}">Sub off ${escape(plainName(id))} here</button>`).join('');
   pop.hidden = false;
   const w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x + 12))}px`;
@@ -896,20 +920,30 @@ function pickWho(i) {
 }
 
 $('who').addEventListener('click', event => {
-  const button = event.target.closest('[data-i]');
-  if (button) pickWho(Number(button.dataset.i));
+  const button = event.target.closest('button');
+  if (!button) return;
+  const {i, off, on} = button.dataset;
+  if (i != null) pickWho(Number(i));
+  else if (off != null) { closeWho(); takeOff(lab.rec.players.find(id => String(id) === off)); }
+  else if (on != null) pickPlayer(lab.rec.players.find(id => String(id) === on) ?? on);
+  else if (button.dataset.add) askAdd();
+  else if (button.dataset.new) pickNew($('who').querySelector('input').value.trim());
 });
 
 $('who').addEventListener('keydown', event => {
   event.stopPropagation();
   if (event.key === 'Escape') closeWho();
+  else if (event.target.matches('input')) {
+    if (event.key === 'Enter') $('who').querySelector('.roster button')?.click();
+    return;
+  } else if (event.target.closest('.roster')) return;   // tab and enter, as any button
   else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
-    who.at = (who.at + (event.key === 'ArrowDown' ? 1 : -1) + who.ids.length) % who.ids.length;
+    who.at = (who.at + (event.key === 'ArrowDown' ? 1 : -1) + $('who').querySelectorAll('button').length) % $('who').querySelectorAll('button').length;
     focusWho();
   } else if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault();
-    pickWho(who.at);
+    $('who').querySelectorAll('button')[who.at]?.click();
   } else if (/^[1-9]$/.test(event.key)) pickWho(Number(event.key) - 1);
 });
 
@@ -1049,7 +1083,7 @@ function renderCheck(entry) {
   $('next-check').disabled = !next;
   $('all-right').disabled = !entry || !!lab.solving;
   const frame = lab.rec.frames.find(f => Math.abs(f.time_s - look().t) < 1e-6);
-  const unmarked = lab.rec.players.filter(id => !frame?.players.some(p => p.player_id === id));
+  const on = playing(lab.rec, look().t), unmarked = on.filter(id => !frame?.players.some(p => p.player_id === id));
   const done = progress(lab.rec);
   $('check-bar').max = done.count + done.more;
   $('check-bar').value = done.count;
@@ -1061,7 +1095,7 @@ function renderCheck(entry) {
   const stretch = `Longest stretch without a check: ${done.gap < 10 ? Math.round(done.gap * 10) / 10 : Math.round(done.gap)} s.`;
   say('check-state', lab.solving ? 'Working out the paths…'
     : lab.pending != null ? `${entry?.moved?.length ? `${entry.moved.map(shortOf).join(', ')}: mark them too, or leave it to the tracker. ` : ''}Put anyone else who's wrong right, then tap E.`
-    : frame && unmarked.length && unmarked.length < lab.rec.players.length ? `Marked here: all but ${unmarked.map(shortOf).join(', ')}. ${stretch}`
+    : frame && unmarked.length && unmarked.length < on.length ? `Marked here: all but ${unmarked.map(shortOf).join(', ')}. ${stretch}`
       : done.enough ? `${stretch} ${done.recent ? `${done.recent.right} of the last ${done.recent.of} players marked were already right. ` : ''}More checks add little; D steps through the doubts left.`
         : `${stretch}${last ? ` ${last}.` : ''}`);
 }
@@ -1131,6 +1165,125 @@ async function updatePoints() {
   }
 }
 
+// ---- substitutions during the point (an injury): someone goes off, leaving their spot empty, and someone from
+// the roster takes it once they're in play. Going off: from the players' list or the popup; coming on: the popup.
+
+/**
+ * Changes who's on: at this look, worked out with the marks made here (see waitToWorkOut), or, when it was
+ * another moment's substitution that was put right (now), at once.
+ */
+function changeSubs(change, now = false) {
+  if (lab.playing) togglePlay();
+  try {
+    lab.rec = change(lab.rec, look().t);
+  } catch (error) {
+    say('look-state', error.message);
+    return false;
+  }
+  if (!playing(lab.rec, look().t).includes(lab.selected)) lab.selected = playing(lab.rec, look().t)[0];
+  resetTracked();
+  if (now) {
+    lab.shown = null;
+    rerun();
+  } else waitToWorkOut();
+  return true;
+}
+
+const takeOff = id => changeSubs((rec, t) => subOff(rec, t, id));
+
+/** The team followed: [{id, listed}] from the stats, those the stats have coming on in this point first (listed). */
+function roster(t) {
+  const them = lab.rec.following === 'them', game = lab.games[Number($('game').value)];
+  const raw = lab.library?.games?.find(g => g.id === game?.id);
+  const team = new Map((lab.library?.teams?.find(t => t.id === (them ? raw?.opponentTeamId : raw?.teamId))?.players ?? []).map(p => [String(p.id), p]));
+  for (const point of game?.points ?? []) for (const p of (them ? point.opponentLine : point.line) ?? []) if (!team.has(String(p.id))) team.set(String(p.id), p);
+  for (const id of lab.rec.players) if (!team.has(String(id)) && !isUnnamed(id)) team.set(String(id), {id});
+  const listed = new Set((statsPointOf(lab.rec)?.substitutions ?? []).filter(sub => (sub.side === 'them') === them).map(sub => String(sub.in.id)));
+  const on = new Set(playing(lab.rec, t).map(String));
+  return [...team.keys()].filter(key => !on.has(key)).map(key => ({id: lab.rec.players.find(id => String(id) === key) ?? key, listed: listed.has(key)}))
+    .sort((a, b) => b.listed - a.listed || justName(a.id).localeCompare(justName(b.id)));
+}
+
+const justName = id => nameOf(id).replace(/^\d+ /, ''), numberOf = id => /^\d+(?= )/.exec(nameOf(id))?.[0] ?? '';
+
+/**
+ * The popup as a list to choose a player from, narrowed by typing. list: [{id, listed}]; pick(id) is called with
+ * the choice; added: a name that isn't on it can be added, for someone the stats don't have.
+ */
+function askPlayer(title, list, pick, added = true) {
+  who.pick = pick;
+  $('who').innerHTML = `<div class="who-head">${escape(title)}</div><input type="text" placeholder="${!list.length ? 'Type their name' : added ? 'Type to find, or a new name' : 'Type to find'}" aria-label="Name"><div class="roster"></div>`;
+  const input = $('who').querySelector('input');
+  const show = () => {
+    const text = input.value.trim(), found = list.filter(({id}) => nameOf(id).toLowerCase().includes(text.toLowerCase()));
+    $('who').querySelector('.roster').innerHTML = found.map(({id, listed}) => `<button type="button" data-on="${escape(String(id))}"><span class="key"></span><span class="chip" style="background:#333;color:#fff">${numberOf(id) || '·'}</span>` +
+      `<span class="name">${escape(justName(id))}</span><span class="note">${listed ? 'comes on later in the stats' : ''}</span></button>`).join('') +
+      (added && text && !found.some(({id}) => justName(id).toLowerCase() === text.toLowerCase()) ? `<button type="button" class="do" data-new="1">＋ Add “${escape(text)}”</button>` : '');
+  };
+  input.addEventListener('input', show);
+  show();
+  $('who').hidden = false;
+  const box = $('who').getBoundingClientRect();
+  $('who').style.top = `${Math.max(8, Math.min(innerHeight - box.height - 8, box.top))}px`;
+  input.focus({preventScroll: true});
+}
+
+/** Add player: whoever was clicked is a place in the line without a name (who.slot), or takes an empty spot. */
+function askAdd() {
+  const {u, v, slot} = who;
+  const list = roster(look().t).filter(({id}) => slot == null || !lab.rec.players.includes(id));
+  askPlayer('Add player', list, id => changeSubs((rec, t) => (slot == null ? subOn(rec, t, id) : nameSlot(rec, slot, id))) && mark(u, v, id));
+}
+
+/** Another player for a substitution already made; its time, and the marks of whoever came on, stay. */
+function askChange(sub, way, x, y) {
+  $('who').style.left = `${Math.max(8, Math.min(innerWidth - 268, x))}px`;
+  $('who').style.top = `${y}px`;
+  if (way === 'on') {
+    const list = roster(sub.inT).filter(({id}) => !lab.rec.players.includes(id));
+    askPlayer(`Who came on, not ${justName(sub.in)}?`, list, id => changeSubs(rec => changeOn(rec, sub, id), true));
+  } else {
+    const list = playing(lab.rec, sub.t).filter(id => id !== sub.in).map(id => ({id}));
+    askPlayer(`Who went off, not ${justName(sub.out)}?`, list, id => changeSubs(rec => changeOff(rec, sub, id), true), false);
+  }
+}
+
+function pickPlayer(id) {
+  closeWho();
+  who.pick(id);
+}
+
+/** Someone the stats don't have: named in the recording. */
+function pickNew(name) {
+  let n = 1;
+  while (lab.rec.names?.[`new-${n}`]) n++;
+  lab.rec.names = {...lab.rec.names, [`new-${n}`]: name};
+  addNames();
+  pickPlayer(`new-${n}`);
+}
+
+/** Names given here to players the stats don't have. */
+function addNames() {
+  for (const [id, name] of Object.entries(lab.rec?.names ?? {})) lab.names.set(id, name);
+}
+
+$('subs').addEventListener('click', event => {
+  const one = event.target.closest('[data-sub]'), sub = lab.rec?.subs?.[Number(one?.dataset.sub)];
+  if (!sub) return;
+  if (event.target.closest('[data-remove]')) changeSubs(rec => (one.dataset.way === 'on' ? removeOn : removeOff)(rec, sub), true);
+  else if (event.target.closest('[data-change]')) askChange(sub, one.dataset.way, event.clientX, event.clientY + 12);
+  else goTo(lab.teamed.looks.findIndex(l => Math.abs(l.t - (one.dataset.way === 'on' ? sub.inT : sub.t)) < 1e-6));
+});
+
+function renderSubs() {
+  const steps = (lab.rec.subs ?? []).flatMap((sub, i) => [{i, t: sub.t, id: sub.out, way: 'off'}, ...(sub.in == null ? [] : [{i, t: sub.inT, id: sub.in, way: 'on'}])]);
+  $('subs').hidden = !steps.length;
+  $('subs').innerHTML = '<span class="muted">Substitutions:</span>' + steps.sort((a, b) => a.t - b.t).map(({i, t, id, way}) =>
+    `<span class="one" data-sub="${i}" data-way="${way}"><button title="Go to this look">${clock(t)}</button>` +
+    `<button data-change="1" title="Wrong player? Pick who it was: the time and the marks stay">${chip(id)} ${escape(justName(id))} ${way}</button>` +
+    `<button data-remove="1" title="${way === 'on' ? 'Remove: they never came on, and the spot is empty again' : 'Remove: they never went off, and whoever took the spot goes too'}">×</button></span>`).join('');
+}
+
 function renderEnd() {
   const here = look(), end = endOf(lab.rec), marked = !!lab.rec.point?.end_marked;
   $('end-here').disabled = !here || (marked && end === here.t);
@@ -1171,8 +1324,8 @@ document.addEventListener('keydown', event => {
     if (event.key.toLowerCase() === 'c') goToCheck();
     else if (event.key.toLowerCase() === 'x') endHere();
     else confirmAll();
-  } else if (/^[1-9]$/.test(event.key) && lab.rec?.players[Number(event.key) - 1]) {
-    lab.selected = lab.rec.players[Number(event.key) - 1];
+  } else if (/^[1-9]$/.test(event.key) && look() && playing(lab.rec, look().t)[Number(event.key) - 1]) {
+    lab.selected = playing(lab.rec, look().t)[Number(event.key) - 1];
     render();
   }
 });
@@ -1224,6 +1377,7 @@ function render() {
       : lab.teamed.unread ? ' Few shirts read as the colours picked: mark the whole line at one look and the teams are told apart from that.' : ''));
   renderCheck(entry);
   renderEnd();
+  renderSubs();
   renderScore();
   renderPlayers(entry);
   renderEvents();
@@ -1269,15 +1423,18 @@ function renderPlayers(entry) {
   const marked = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   const together = byPerson(entry?.placed ?? new Map(), lab.rec.players);
   const over = isAfter(lab.rec, here.t);
-  $('players').innerHTML = lab.rec.players.map(id => {
-    const state = marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.moved?.includes(id) ? 'worked out next' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.has(id) ? 'not seen'
+  const on = playing(lab.rec, here.t);
+  $('players').innerHTML = [...on, ...lab.rec.players.filter(id => !on.includes(id))].map(id => {
+    const state = !on.includes(id) ? (lab.rec.subs.some(sub => sub.out === id && sub.t <= here.t + 1e-6) ? 'subbed off' : 'not on yet') : marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.moved?.includes(id) ? 'worked out next' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.has(id) ? 'not seen'
       : over ? 'point over' : 'missing: click them';
     const others = (together.get(entry?.placed.get(id)?.index) ?? []).filter(other => other !== id);
     const sharing = others.length ? ` <span class="with">shares a box with ${others.map(chip).join('')}</span>` : '';
     const tone = state.startsWith('missing') || state === 'not seen' || state === 'not sure' ? 'doubt' : '';
-    return `<li data-player="${escape(String(id))}" class="${id === lab.selected ? 'selected' : ''} ${tone}">${chip(id)}` +
-      `<span class="what">${escape(plainName(id))}${sharing}</span><span class="state">${state}${state === 'marked' ? ' <button class="remove" data-unmark="1">×</button>' : ''}</span></li>`;
-  }).join('');
+    return `<li data-player="${escape(String(id))}" class="${id === lab.selected ? 'selected' : ''} ${tone}${on.includes(id) ? '' : ' off'}">${chip(id)}` +
+      `<span class="what">${escape(plainName(id))}${sharing}</span><span class="state">${state}${state === 'marked' ? ' <button class="remove" data-unmark="1">×</button>' : ''}` +
+      `${on.includes(id) && !over && here.t > lab.rec.frames[0].time_s ? '<button class="sub-off" data-off="1" title="They go off at this look, leaving their spot empty">sub off</button>' : ''}</span></li>`;
+  }).join('') + (over ? '' : emptySpots(lab.rec, here.t).map(sub => `<li class="spot"><span class="chip" style="background:#333;color:#f0a050">＋</span><span class="what">Empty spot <span class="with">was ${escape(justName(sub.out))}</span></span>` +
+    `<span class="state">${sub.in == null ? 'click who comes on' : `${escape(plainName(sub.in))} from ${clock(sub.inT)}`}</span></li>`).join(''));
 }
 
 $('players').addEventListener('click', event => {
@@ -1285,6 +1442,8 @@ $('players').addEventListener('click', event => {
   if (!item) return;
   const id = lab.rec.players.find(p => String(p) === item.dataset.player);
   if (event.target.closest('[data-unmark]')) return unmark(id);
+  if (event.target.closest('[data-off]')) return takeOff(id);
+  if (!isOn(lab.rec, id, look().t)) return;
   lab.selected = id;
   render();
 });

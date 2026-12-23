@@ -9,6 +9,7 @@
 // (lab: the jersey as the site reads it; shirt: read the new way, see jerseys.js).
 import * as P from '../src/line_placement.js';
 import * as F from '../src/field_calibration.js';
+import {isOn} from './subs.js';
 import {createHalfSplit, hasShirts, learnShirts} from './jerseys.js';
 
 export const KIND = 'player-detector tracking recording';
@@ -114,6 +115,14 @@ export function replay(rec, options = {}, {correct = true, fill = true} = {}) {
   let markedAt = first.time_s;
   for (const look of rec.looks) {
     if (look.t <= first.time_s + 1e-6) continue;
+    if (rec.subs?.length) {
+      for (const id of [...tracker.tracks.keys()]) {
+        if (isOn(rec, id, look.t)) continue;
+        tracker.tracks.delete(id);
+        P.answered(tracker.asked, id);
+        last.delete(id);
+      }
+    }
     const {placed, lost, pairs} = P.trackStep(tracker, look.t, look.people);
     const coasting = new Map([...tracker.tracks.values()].filter(track => !placed.has(track.id)).map(track => [track.id, {x: track.x, y: track.y}]));
     looks.push({t: look.t, placed, coasting});
@@ -224,7 +233,7 @@ export function fillBack(rec, looks, peopleOf, options = {}) {
       if (i == null) continue;
       const t = looks[i].t;
       for (const [id, at] of placed) {
-        if (!ids.has(id) || b - t >= t - markedBefore(frames, id, t)) continue;
+        if (!ids.has(id) || !isOn(rec, id, t) || b - t >= t - markedBefore(frames, id, t)) continue;
         const before = looks[i].placed.get(id);
         const person = peopleOf[i][at.index], was = before && peopleOf[i][before.index];
         if (!was || Math.hypot(person.x - was.x, person.y - was.y) > 1.5) changed++;
@@ -304,7 +313,7 @@ export function autoStart(rec, prefix = 'P') {
 export function switchTeam(rec) {
   const following = rec.following === 'them' ? 'us' : 'them';
   const next = {...rec, following, players: null, frames: null,
-    other: {players: rec.players, frames: rec.frames}};
+    subs: null, other: {players: rec.players, frames: rec.frames, subs: rec.subs}};
   const kept = rec.other ?? autoStart(next, following === 'them' ? 'T' : 'P');
-  return {...next, players: kept.players, frames: kept.frames};
+  return {...next, players: kept.players, frames: kept.frames, subs: kept.subs ?? []};
 }
