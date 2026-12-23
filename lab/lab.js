@@ -13,7 +13,7 @@ import {PATCH, covered, hasLooks, lookOf} from './looks.js';
 import {endAt, endOf, isAfter, pointOf, upToEnd, withEnd} from './point_end.js';
 import {checkOf, doubled, progress, whileMarking} from './checks.js';
 import {createSolver, nextCheck, solved} from './solver.js';
-import {changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, playing, subOff, subOn, removeOff, removeOn} from './subs.js';
+import {breaks, changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, playing, subOff, subOn, removeOff, removeOn} from './subs.js';
 import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
 
 const $ = id => document.getElementById(id);
@@ -983,7 +983,8 @@ $('next-stop').addEventListener('click', () => goToStop(1));
 function goToStop(direction) {
   const here = look();
   if (!here || !lab.result) return;
-  const times = lab.result.events.filter(e => ['lost', 'pair', 'doubt'].includes(e.kind)).map(e => e.t);
+  const stops = breaks(lab.rec);   // who's where while play is stopped for a substitution doesn't matter
+  const times = lab.result.events.filter(e => ['lost', 'pair', 'doubt'].includes(e.kind) && !stops.some(stop => e.t >= stop.from && e.t < stop.to)).map(e => e.t);
   const t = direction > 0 ? times.find(x => x > here.t + 1e-6) : times.findLast(x => x < here.t - 1e-6);
   if (t != null) goTo(lab.teamed.looks.findIndex(l => Math.abs(l.t - t) < 1e-6));
 }

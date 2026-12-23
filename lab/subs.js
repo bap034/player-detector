@@ -27,6 +27,20 @@ export const offAfter = (rec, id, t) => changes(rec, id).find(change => !change.
 /** The substitutions whose spot is empty at a moment. */
 export const emptySpots = (rec, t) => (rec.subs ?? []).filter(sub => sub.t <= t + EDGE && (sub.in == null || sub.inT > t + EDGE));
 
+/**
+ * When play was stopped for substitutions: from someone going off until the spot is taken (overlapping ones as one),
+ * [{from, to}]. A spot nobody has taken yet doesn't count: there's no telling when play went on.
+ */
+export function breaks(rec) {
+  const out = [];
+  for (const {t, inT} of [...(rec.subs ?? [])].filter(sub => sub.in != null).sort((a, b) => a.t - b.t)) {
+    const last = out.at(-1);
+    if (last && t <= last.to + EDGE) last.to = Math.max(last.to, inT);
+    else out.push({from: t, to: inT});
+  }
+  return out;
+}
+
 /** Marks of players while they're off taken out of the frames, and kept with the substitution (dropped). */
 function setAside(rec, sub) {
   const dropped = [...(sub.dropped ?? [])];

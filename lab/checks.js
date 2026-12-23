@@ -3,7 +3,7 @@
 // gain. The time between checks isn't enough to go by (the short point was at 73% with checks 12 s apart);
 // how many players were already right when a check was made is, as the tracking then holds by itself.
 // Stopping by the rule below took 6-9 checks on the one (90-92%) and 5 on the other (94-95%). Pure, no DOM.
-import {isCheck, nextCheck, SOLVER} from './solver.js';
+import {betweenChecks, isCheck, nextCheck, SOLVER} from './solver.js';
 import {upToEnd} from './point_end.js';
 
 export const ENOUGH = {
@@ -56,9 +56,7 @@ export function progress(whole) {
   }
   const proof = holds ? 0 : recent.length && wrong(recent.slice(-1)) <= ENOUGH.wrong ? ENOUGH.last - 1 : ENOUGH.last;
 
-  const end = Math.min(rec.point?.end_s ?? Infinity, rec.looks.at(-1).t);
-  const times = [rec.frames[0].time_s, ...checks.map(f => f.time_s).filter(t => t < end), end];
-  const stretches = times.slice(1).map((to, k) => ({from: times[k], to, long: to - times[k] > ENOUGH.gap}));
+  const stretches = betweenChecks(rec).map(({from, to}) => ({from, to, long: to - from > ENOUGH.gap}));
   return {count: checks.length, gap, stretches, last: known.length ? sum(known.slice(-1)) : null,
     recent: known.length ? sum(recent) : null, enough, more: enough ? 0 : Math.max(1, far, proof)};
 }

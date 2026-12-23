@@ -3,7 +3,7 @@
 // after, and finds each player's cheapest path through the people found: smooth, no faster than people run, in
 // their own jersey colour, and passing through every place they were marked. Players who want the same person
 // bargain for them (each round it costs more to share). Pure, no DOM.
-import {offAfter, playing} from './subs.js';
+import {breaks, offAfter, playing} from './subs.js';
 import * as F from '../src/field_calibration.js';
 import {PERSON_YARDS} from '../src/line_placement.js';
 import {learnLooks} from './looks.js';
@@ -478,19 +478,39 @@ export function solved(rec, result, solver, frames) {
 export const isCheck = (rec, frame) => frame.players.length >= Math.ceil((rec.players ? playing(rec, frame.time_s).length : 7) * 0.6);
 
 /**
+ * The stretches between checks: [{from, to, open, last}], leaving out breaks in play for a substitution. open: it
+ * starts as play goes on after one, with no check there; last: it runs to the point's end.
+ */
+export function betweenChecks(rec) {
+  const start = rec.frames[0].time_s, end = Math.min(rec.point?.end_s ?? Infinity, rec.looks.at(-1).t);
+  const times = [start, ...rec.frames.slice(1).filter(f => isCheck(rec, f) && f.time_s < end).map(f => f.time_s), end];
+  const stops = breaks(rec), out = [];
+  for (let k = 1; k < times.length; k++) {
+    const to = times[k], last = k === times.length - 1;
+    let from = times[k - 1], open = false;
+    for (const stop of stops) {
+      if (stop.to <= from || stop.from >= to) continue;
+      if (stop.from > from) out.push({from, to: stop.from, open, last: false});
+      from = Math.min(to, stop.to);
+      open = stop.to < to;
+    }
+    if (to > from) out.push({from, to, open, last});
+  }
+  return out;
+}
+
+/**
  * Where to check next: the middle of the longest stretch without a check (a moment with most of the players
- * marked). Evenly spread checks did as well as ones placed where the tracking looked doubtful.
+ * marked); or its start, if that's play going on after a substitution, as everyone has moved about since the last.
+ * Evenly spread checks did as well as ones placed where the tracking looked doubtful.
  * {t, gap: seconds without a check}, or null.
  */
 export function nextCheck(rec) {
-  const start = rec.frames[0].time_s, end = Math.min(rec.point?.end_s ?? Infinity, rec.looks.at(-1).t);
-  const times = [start, ...rec.frames.slice(1).filter(f => isCheck(rec, f) && f.time_s < end).map(f => f.time_s), end];
   let best = null;
-  for (let k = 1; k < times.length; k++) {
-    const gap = times[k] - times[k - 1];
+  for (const {from, to, open, last} of betweenChecks(rec)) {
+    const gap = to - from;
     // the last stretch has nothing after it to lean on: a bit past its middle
-    const t = times[k - 1] + gap * (k === times.length - 1 ? 0.6 : 0.5);
-    if (!best || gap > best.gap) best = {gap, t};
+    if (!best || gap > best.gap) best = {gap, t: open ? from : from + gap * (last ? 0.6 : 0.5)};
   }
   if (!best || best.gap < 1) return null;
   return {...best, t: rec.looks.reduce((a, b) => (Math.abs(b.t - best.t) < Math.abs(a.t - best.t) ? b : a)).t};

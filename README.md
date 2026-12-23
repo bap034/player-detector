@@ -333,7 +333,8 @@ out: counting a jersey less when the person hasn't moved.
 stays empty while people walk off and on. Once the new player is in play, click them and **Add player…**: the team's
 roster, those the stats have coming on in this point first (the stats don't say when); a name that isn't there can
 be typed. They're followed from there on, never back into the crowd they came out of. Several spots can be empty at
-once. The Substitutions row lists them: click a name there to change who it was, keeping the time and the marks; ×
+once. Play is stopped until the spot is taken, so `C` and `D` never stop in between, and it doesn't count as time
+without a check; the next check is as play goes on. The Substitutions row lists them: click a name there to change who it was, keeping the time and the marks; ×
 removes one that never happened. Kept in the recording (`subs`, `names`). When the stats have no line for the point,
 or not all seven, the places left (P1, P2…) are named with **Add player…** too.
 

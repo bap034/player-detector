@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../src/field_calibration.js';
-import {behind, createSolver, nextCheck, solved, watching} from '../lab/solver.js';
+import {behind, betweenChecks, createSolver, nextCheck, solved, watching} from '../lab/solver.js';
 import {learnLooks, lookOf, covered, hasLooks, PATCH} from '../lab/looks.js';
 import {replay, KIND} from '../lab/replay.js';
-import {subOff, subOn} from '../lab/subs.js';
+import {playing, subOff, subOn} from '../lab/subs.js';
 import {PERSON_YARDS} from '../src/line_placement.js';
 
 // the made-up camera from the calibration tests
@@ -249,5 +249,22 @@ test('two swapped mid-point: those off are followed no further, those on only fr
       assert.equal(placed.has(id) || coasting.has(id), should, `${id} at ${t}`);
       if (should) assert.equal(placed.get(id).index, i, `${id} at ${t}`);
     }
+  }
+});
+
+test('no check is asked for while play is stopped for a substitution, and one is as it goes on', () => {
+  const line = ['1', '2', '3', '4', '5', '6', '7'], all = ids => ids.map((player_id, i) => ({player_id, u: i * 50, v: 10}));
+  const base = {players: line, looks: Array.from({length: 401}, (_, l) => ({t: l / 4, people: []})), frames: [{time_s: 0, players: all(line)}, {time_s: 30, players: all(line)}]};
+  const r = subOn(subOff(base, 40, '7'), 75, '8');
+  assert.deepEqual(betweenChecks(r).map(({from, to}) => [from, to]), [[0, 30], [30, 40], [75, 100]]);
+  assert.equal(nextCheck(base).t, 72);
+  let checked = {...r, frames: [...r.frames, {time_s: 15, players: all(line)}]};
+  checked.frames.sort((a, b) => a.time_s - b.time_s);
+  assert.deepEqual([nextCheck(checked).t, nextCheck(checked).gap], [75, 25]);
+  // however many are made, never in the break
+  for (let n = 0; n < 12; n++) {
+    const {t} = nextCheck(checked);
+    assert.ok(t <= 40 || t >= 75, `asked at ${t}`);
+    checked = {...checked, frames: [...checked.frames, {time_s: t, players: all(playing(checked, t))}].sort((a, b) => a.time_s - b.time_s)};
   }
 });

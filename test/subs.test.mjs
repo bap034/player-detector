@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, offAfter, playing, subOff, subOn, removeOff, removeOn} from '../lab/subs.js';
+import {breaks, changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, offAfter, playing, subOff, subOn, removeOff, removeOn} from '../lab/subs.js';
 
 const at = (...ids) => ids.map((id, i) => ({player_id: id, u: i * 10, v: 5}));
 const rec = () => ({players: ['K', 'C', 'R'], frames: [
@@ -88,4 +88,13 @@ test('changing who went off keeps the time and whoever came on, and gives the fi
   assert.equal(marks(changeOff(r, r.subs[0], 'K')), '0:CKR 10:CK 40:AC');
   assert.equal(marks(removeOff(r, r.subs[0])), marks(before));
   assert.throws(() => changeOff(r, r.subs[0], 'A'), /subbed later/);
+});
+
+test('a break runs from someone going off until the spot is taken, overlapping ones as one', () => {
+  let r = subOff(rec(), 20, 'K');
+  assert.deepEqual(breaks(r), []);   // nobody on yet: no telling when play went on
+  r = subOn(r, 28, 'A');
+  assert.deepEqual(breaks(r), [{from: 20, to: 28}]);
+  r = subOn(subOff(r, 24, 'C'), 31, 'B');
+  assert.deepEqual(breaks(r), [{from: 20, to: 31}]);
 });
