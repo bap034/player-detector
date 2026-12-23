@@ -308,6 +308,14 @@ Two players marked on one person are listed under the checks as worth a second l
 note. Boxes tall enough for two are left out, orange means someone in our colour within 10 yd has no name, and ✓
 takes one off the list.
 
+A mark is believed over the jersey: whatever colour the person marked was read as costs that player nothing for up
+to 20 s either side, for as long as they stand within a yard of the mark (once they move off, the jersey counts
+again: followed further, it was often on somebody else), and a path carries on through a mark at the speed it
+came in with. Before this, a teammate standing still but misread as an opponent was handed to whoever stood next
+to them between any two marks. On a second take of the third point, scored on the user's later marks: 74 → 99% right
+after 11 checks, and 16 → 1 more moments to fix; the other recordings stay within about a point. Tried and left
+out: counting a jersey less when the person hasn't moved.
+
 When to stop (`lab/checks.js`): each check keeps how many players were shown wrong before it. It says **Enough**
 once no stretch is longer than 17 s and at most 2 players were wrong in the last two checks (or with checks 8 s
 apart); until then, at least how many more. Against answers the checks didn't use, on two points of one game:

@@ -170,3 +170,31 @@ test('two found as one tall box both keep their place, and a mark on it holds fo
     assert.equal(mine.shared, l >= 8 && l <= 24);
   });
 });
+
+test('a mark on someone read as the other team is believed, for as long as they stand there', () => {
+  // A stands still, read as theirs from the second look on; someone in our colour stands beside them
+  const a = () => ({x: 40, y: 15}), s = () => ({x: 41.5, y: 15.3});
+  const rec = point([['A', 'us', a], ['S', 'us', s]], 41, [[0, ['A']]]);
+  for (const look of rec.looks.slice(1)) look.people[0].team = 'them';
+  const run = options => right(rec, createSolver(rec, {looks: 0, ...options}).solve(rec.frames).placed, 'A', a);
+  assert.ok(run({known: 0}) < 10);   // the colour alone moves them over
+  assert.equal(run({}), 41);
+});
+
+test('a path does not hop aside straight after a mark', () => {
+  const a = () => ({x: 40, y: 15}), s = () => ({x: 41.5, y: 15.3});
+  const rec = point([['A', 'us', a], ['S', 'us', s]], 25, [[0, ['A']], [12, ['A']]]);
+  for (const look of rec.looks.slice(13, 15)) look.people[0].team = 'them';
+  const run = options => right(rec, createSolver(rec, {looks: 0, known: 0, ...options}).solve(rec.frames).placed, 'A', a);
+  assert.ok(run({join: 0}) < 25);   // free to go anywhere from the mark, they do
+  assert.equal(run({join: 1}), 25);
+});
+
+test('once the person marked walks off, their jersey counts again', () => {
+  const a = l => ({x: 40 + 0.5 * l, y: 15}), s = l => ({x: 41.5 + 0.5 * l, y: 15.3});
+  const rec = point([['A', 'us', a], ['S', 'us', s]], 41, [[0, ['A']]]);
+  for (const look of rec.looks.slice(1)) look.people[0].team = 'them';
+  const run = options => right(rec, createSolver(rec, {looks: 0, ...options}).solve(rec.frames).placed, 'A', a);
+  assert.equal(run({knownWithin: Infinity}), 41);
+  assert.ok(run({}) < 10);
+});

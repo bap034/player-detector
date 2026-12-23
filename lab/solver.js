@@ -22,6 +22,10 @@ export const SOLVER = {
   faint: 1,         // someone the finder wasn't sure of
   sure: 0.3,
   least: 0.1,
+  join: 1,          // 1: a path goes on through a mark at the speed it came in with, not any way it likes
+  known: 20,        // seconds either side of a mark that someone's colour is left out of it (see knownColour)
+  knownWithin: 1,   // while they're within this many yards of where they were marked: standing still, so surely them
+  knownStep: 0.8,   // while they're found within this many yards of the look before
   miss: 4,          // a look where the player isn't found
   gap: 6,           // looks in a row they can go unfound
   share: 1,         // two players on one person
@@ -100,8 +104,9 @@ function buildGraph(rec, o) {
     });
   }
   // a tall box's colour is read between the two of them: it says nothing about either
-  const own = Float64Array.from(people, ({p, two, back}) => (two ? Math.min(o.unknown, colourCost(p, o)) : colourCost(p, o)) + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
-  return {people, byLook, idOf, backOf, into, from, to, at, turn, skipped, run, own,
+  const tint = Float64Array.from(people, ({p, two}) => (two ? Math.min(o.unknown, colourCost(p, o)) : colourCost(p, o)));
+  const own = Float64Array.from(people, ({p, back}, n) => tint[n] + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
+  return {people, byLook, idOf, backOf, into, from, to, at, turn, skipped, run, tint, own,
     cost: new Float64Array(from.length), via: new Int32Array(from.length)};
 }
 
@@ -126,7 +131,7 @@ function pictureScale(fit, p) {
 const seen = (s, dx, dy) => Math.hypot(s[0] * dx + s[1] * dy, s[2] * dx + s[3] * dy);
 
 /** The cheapest path from person a to person b (null: wherever is cheapest) by look last: [people]. */
-function cheapest(g, o, a, b, last, price, looks) {
+function cheapest(g, o, a, b, last, price, looks, enter = -1) {
   const {people, byLook, into, from, at, turn, cost, via} = g;
   const start = people[a].l;
   let best = o.miss * (last - start), end = -1;
@@ -137,7 +142,7 @@ function cheapest(g, o, a, b, last, price, looks) {
       for (const e of into[n]) {
         const f = from[e];
         let least = Infinity, way = -1;
-        if (f === a) least = 0;
+        if (f === a) least = enter >= 0 ? turn[at[e] + into[a].indexOf(enter)] : 0;
         else if (people[f].l > start) {
           const before = into[f], z = at[e];
           for (let q = 0; q < before.length; q++) {
@@ -154,6 +159,7 @@ function cheapest(g, o, a, b, last, price, looks) {
   }
   const path = [];
   for (let e = end; e >= 0; e = via[e]) path.push(g.to[e]);
+  path.last = end;
   path.cost = b == null ? best : path[0] === b ? best + 1e6 : best + o.broken;
   return path.reverse();
 }
@@ -184,6 +190,40 @@ function settle(g, o, pins, last) {
   return out;
 }
 
+/**
+ * A mark says whose shirt it is, whatever its colour was read as: that person's colour then costs its player
+ * nothing, before and after, for as long as they stand where they were marked. Adds to looks (Map id → each person's cost).
+ */
+function knownColour(g, o, pins, looks) {
+  if (!o.known) return looks;
+  const out = new Map(looks ?? []);
+  for (const [id, list] of pins) {
+    const mine = Float64Array.from(looks?.get(id) ?? new Float64Array(g.people.length)), done = new Set();
+    const free = n => { if (!done.has(n)) { done.add(n); mine[n] -= g.tint[n]; } };
+    for (const pin of list) {
+      free(pin);
+      for (const way of [-1, 1]) {
+        let at = g.people[pin];
+        for (let l = at.l + way, missed = 0; g.byLook[l] && missed < 3; l += way) {
+          let best = null, gap = o.knownStep;
+          for (const n of g.byLook[l]) {
+            const d = Math.hypot(g.people[n].x - at.x, g.people[n].y - at.y);
+            if (d < gap && !g.people[n].back) { gap = d; best = n; }
+          }
+          if (best == null) { missed++; continue; }
+          if (Math.abs(g.people[best].t - g.people[pin].t) > o.known) break;
+          if (Math.hypot(g.people[best].x - g.people[pin].x, g.people[best].y - g.people[pin].y) > o.knownWithin) break;
+          missed = 0;
+          at = g.people[best];
+          free(best);
+        }
+      }
+    }
+    out.set(id, mine);
+  }
+  return out;
+}
+
 /** All the players' paths between their marks: Map id → [people], in order. pins: Map id → [people]. */
 function bargain(g, o, pins, looks, first, last) {
   const users = new Int16Array(g.people.length), grudge = new Float64Array(g.people.length), price = new Float64Array(g.people.length);
@@ -192,7 +232,7 @@ function bargain(g, o, pins, looks, first, last) {
   for (const [id, list] of pins) {
     list.forEach((a, k) => {
       const to = k + 1 < list.length ? g.people[list[k + 1]].l : last;
-      if (to > g.people[a].l) legs.push({id, a, b: list[k + 1] ?? null, last: to, path: []});
+      if (to > g.people[a].l) legs.push({id, a, b: list[k + 1] ?? null, last: to, path: [], before: k && legs.at(-1)?.id === id ? legs.at(-1) : null});
       users[a]++;
     });
   }
@@ -203,7 +243,7 @@ function bargain(g, o, pins, looks, first, last) {
       for (const n of mine) users[n]--;
       for (const n of around) price[n] = users[n] * o.share * round / o.rounds + grudge[n];
       if (leg.b != null) price[leg.b] = 0;
-      const path = cheapest(g, o, leg.a, leg.b, leg.last, price, looks?.get(leg.id));
+      const path = cheapest(g, o, leg.a, leg.b, leg.last, price, looks?.get(leg.id), o.join && leg.before?.path.at(-1) === leg.a ? leg.before.path.last : -1);
       if (path.length !== leg.path.length || path.some((n, k) => n !== leg.path[k])) moved = true;
       leg.path = path;
       for (const n of path) if (n !== leg.b) users[n]++;
@@ -271,9 +311,9 @@ export function createSolver(rec, options = {}) {
   return {
     solve(frames) {
       const pins = settle(g, o, pinsFrom(frames), last);
-      let paths = bargain(g, o, pins, null, 0, last);
+      let paths = bargain(g, o, pins, knownColour(g, o, pins, null), 0, last);
       looks = o.looks ? looksFrom(g, o, paths) : null;
-      if (looks) paths = bargain(g, o, pins, looks, 0, last);
+      if (looks) paths = bargain(g, o, pins, knownColour(g, o, pins, looks), 0, last);
       const placed = rec.looks.map(() => new Map()), carried = rec.looks.map(() => new Map());
       const uses = new Map();
       const box = n => g.people[n].l * 1000 + g.people[n].index;   // two in one tall box share it as well
@@ -309,7 +349,8 @@ export function createSolver(rec, options = {}) {
         }
         const l = lookAt.get(Math.round(sorted[k].time_s * 1000));
         if (l == null) continue;
-        const paths = bargain(g, o, settle(g, o, pins, Math.max(l, upTo)), looks, from, Math.max(l, upTo));
+        const settled = settle(g, o, pins, Math.max(l, upTo));
+        const paths = bargain(g, o, settled, knownColour(g, o, settled, looks), from, Math.max(l, upTo));
         for (const player of sorted[k].players) {
           const spot = F.pixelToField(rec.fit, player.u, player.v);
           if (!spot) continue;
