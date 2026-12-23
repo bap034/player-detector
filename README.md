@@ -308,6 +308,18 @@ Two players marked on one person are listed under the checks as worth a second l
 note. Boxes tall enough for two are left out, orange means someone in our colour within 10 yd has no name, and ✓
 takes one off the list.
 
+The colours picked for the teams are what the shirts are in good light; in a shaded panorama a red one can read
+nearly black and a white one dark grey, too far from both to be told apart. When over a third of the people on
+the field read as neither colour, the lab goes by your marks instead (`learnShirts` in `lab/jerseys.js`): the shirts
+of those marked are ours, the others on the field at the same looks are theirs, learned again as marks are added (a
+whole line at one look is enough to start). And someone standing about at a sideline for 12 s (`watching` in
+`lab/solver.js`) is taken for an observer or a sub, and costs more to follow; not someone who came
+there from the field or goes back onto it (a player waiting out a stoppage), nor, for that player, someone marked
+there, for as long as they stand there. On the first point of a second game
+(red against white, observers in orange), scored on the user's later marks: 69 → 87% right after the 9 checks to
+"Enough", 50 → 85% after 3; the first game's points are unchanged. Tried and left out: learning from marks always
+(better on one point, worse on another), and being stricter about how far past the lines a player can be.
+
 A mark is believed over the jersey: whatever colour the person marked was read as costs that player nothing for up
 to 20 s either side, for as long as they stand within a yard of the mark (once they move off, the jersey counts
 again: followed further, it was often on somebody else), and a path carries on through a mark at the speed it

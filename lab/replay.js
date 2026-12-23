@@ -9,15 +9,47 @@
 // (lab: the jersey as the site reads it; shirt: read the new way, see jerseys.js).
 import * as P from '../src/line_placement.js';
 import * as F from '../src/field_calibration.js';
-import {createHalfSplit, hasShirts} from './jerseys.js';
+import {createHalfSplit, hasShirts, learnShirts} from './jerseys.js';
 
 export const KIND = 'player-detector tracking recording';
 
 /**
  * Splits each look's people into teams by jersey colour again (so colour handling can be tried too).
  * jerseys: 'new' (see jerseys.js; a recording without those readings gets the old way) or 'old', as the site does.
+ * learn: 'auto' goes by the shirts of those marked instead (learnShirts) when over a third of the people on the
+ * field read as neither colour picked; 'always' or 'never'. The result's unread: that's so, so it changes with the
+ * marks; learned: there were marks enough to.
  */
-export function withTeams(rec, {jerseys = 'new'} = {}) {
+export function withTeams(rec, {jerseys = 'new', learn = 'auto', scale = 0.03, unsure = 0.4} = {}) {
+  const picked = byPickedColours(rec, jerseys);
+  const unread = learn !== 'never' && jerseys === 'new' && hasShirts(rec) && (learn === 'always' || neither(picked) > 1 / 3);
+  const learned = unread ? learnShirts(rec) : null;
+  if (learned) {
+    const looks = rec.looks.map(look => ({...look, people: look.people.map(p => {
+      if (!p.shirt) return {...p, team: null, lean: null};
+      const odds = learned(p.shirt);
+      return {...p, team: Math.abs(odds) < unsure ? null : odds > 0 ? 'us' : 'them', lean: odds * scale};
+    })}));
+    return {...rec, looks, unread, learned: true};
+  }
+  return unread ? {...picked, unread} : picked;
+}
+
+/** The share of the people on the field whose shirt reads as neither team's colour. */
+function neither(rec) {
+  let all = 0, other = 0;
+  for (const look of rec.looks) {
+    for (const p of look.people) {
+      if (!p.team || p.x < 0 || p.x > rec.size.length || p.y < 0 || p.y > rec.size.width) continue;
+      all++;
+      if (p.team === 'other') other++;
+    }
+  }
+  return all ? other / all : 0;
+}
+
+/** The teams as told by the colours picked for them. */
+function byPickedColours(rec, jerseys) {
   if (!rec.colors?.us || !rec.colors?.them) return rec;
   // following the other team: their colour is the one to follow ('us' to the tracker)
   const colors = rec.following === 'them' ? {us: rec.colors.them, them: rec.colors.us} : rec.colors;

@@ -86,3 +86,41 @@ export function createHalfSplit(usHex, themHex, {size = null, unsure = 0.02, eno
     },
   };
 }
+
+/**
+ * What the two teams' shirts really read as in this footage, learned from the marks: those marked are ours, and
+ * the others on the field at the same looks are nearly all theirs. The colours picked for the teams are what the
+ * shirts are in good light; a red one in shade can read nearly black and a white one dark grey, too far from both to
+ * be told apart that way. Only looks with a whole line marked count. Returns a shirt's reading (Lab) → how much
+ * more likely it's ours than theirs (log odds; under 0: theirs), or null with too little to go on.
+ */
+export function learnShirts(rec, {line = 6, fewest = 5, ridge = 15, sure = 0.3} = {}) {
+  const ours = [], theirs = [], {size} = rec;
+  for (const frame of rec.frames ?? []) {
+    if (frame.players.length < line || (rec.picked && frame === rec.frames[0])) continue;   // not a start the lab picked
+    const look = rec.looks.reduce((a, b) => (Math.abs(b.t - frame.time_s) < Math.abs(a.t - frame.time_s) ? b : a), rec.looks[0]);
+    if (!look || Math.abs(look.t - frame.time_s) > 0.13) continue;
+    const taken = new Set(frame.players.map(m => look.people.findIndex(p => Math.hypot(p.u - m.u, p.v - m.v) < 0.6)));
+    look.people.forEach((p, i) => {
+      if (!p.shirt || (p.box?.score ?? 1) < sure) return;
+      if (taken.has(i)) ours.push(p.shirt);
+      else if (p.x > 1 && p.x < size.length - 1 && p.y > 1 && p.y < size.width - 1) theirs.push(p.shirt);
+    });
+  }
+  if (ours.length < fewest || theirs.length < fewest) return null;
+  const middle = list => [0, 1, 2].map(i => list.reduce((sum, x) => sum + x[i], 0) / list.length);
+  const a = middle(ours), b = middle(theirs), of = ours.length + theirs.length;
+  // how much readings vary within a team, the same for both; ridge keeps a few samples from looking too certain
+  const spread = [0, 1, 2].map(i => [0, 1, 2].map(j => (i === j ? ridge : 0) +
+    (ours.reduce((sum, x) => sum + (x[i] - a[i]) * (x[j] - a[j]), 0) + theirs.reduce((sum, x) => sum + (x[i] - b[i]) * (x[j] - b[j]), 0)) / of));
+  const weights = solve3(spread, a.map((value, i) => value - b[i]));
+  return shirt => weights.reduce((sum, w, i) => sum + w * (shirt[i] - (a[i] + b[i]) / 2), 0);
+}
+
+/** x where m·x = y, for a 3 × 3 m (Cramer's rule). */
+function solve3(m, y) {
+  const det = q => q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) +
+    q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
+  const whole = det(m);
+  return [0, 1, 2].map(i => det(m.map((row, r) => row.map((value, c) => (c === i ? y[r] : value)))) / whole);
+}

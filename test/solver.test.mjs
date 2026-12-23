@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../src/field_calibration.js';
-import {behind, createSolver, nextCheck, solved} from '../lab/solver.js';
+import {behind, createSolver, nextCheck, solved, watching} from '../lab/solver.js';
 import {learnLooks, lookOf, covered, hasLooks, PATCH} from '../lab/looks.js';
 import {replay, KIND} from '../lab/replay.js';
 import {PERSON_YARDS} from '../src/line_placement.js';
@@ -197,4 +197,32 @@ test('once the person marked walks off, their jersey counts again', () => {
   const run = options => right(rec, createSolver(rec, {looks: 0, ...options}).solve(rec.frames).placed, 'A', a);
   assert.equal(run({knownWithin: Infinity}), 41);
   assert.ok(run({}) < 10);
+});
+
+test('someone standing about at a sideline is taken for an observer; a player running past is not', () => {
+  const observer = () => ({x: 90, y: 39.5}), runner = t => ({x: 20 + 4 * t, y: 39.3}), still = () => ({x: 30, y: 20});
+  const rec = point([['O', 'us', observer], ['R', 'us', runner], ['S', 'us', still]], 60, [[0, ['R']]]);
+  const idle = watching(rec);
+  assert.ok(idle.every(set => set.has(0) && !set.has(2)));
+  assert.equal(idle.filter(set => set.has(1)).length, 0);
+});
+
+// A runs to the sideline, stands there through a stoppage (5 to 35 s), and runs back on; S, theirs, is nearby
+const stoppage = t => (t < 5 ? {x: 60, y: 19.5 + 4 * t} : t < 35 ? {x: 60, y: 39.5} : {x: 60, y: 39.5 - 4 * (t - 35)});
+const nearby = t => ({x: 62.5, y: t < 5 ? 17 + 4 * t : t < 35 ? 37 : 37 - 4 * (t - 35)});
+
+test('a player who runs to the sideline and stands there is not taken for an observer', () => {
+  const observer = () => ({x: 90, y: 39.5});
+  const rec = point([['A', 'us', stoppage], ['S', 'us', nearby], ['O', 'us', observer]], 160, [[0, ['A']]]);
+  const idle = watching(rec);
+  assert.equal(idle.filter(set => set.has(0)).length, 0);
+  assert.ok(idle.filter(set => set.has(2)).length > 150);
+  assert.equal(right(rec, createSolver(rec, {looks: 0}).solve(rec.frames).placed, 'A', stoppage), 160);
+});
+
+test('a player marked where they stand at the sideline is believed, for as long as they stand there', () => {
+  const a = () => ({x: 60, y: 39.5}), s = () => ({x: 61.5, y: 38});   // there from the first look: no telling from an observer
+  const rec = point([['A', 'us', a], ['S', 'us', s]], 160, [[0, ['A']]]);
+  assert.ok(watching(rec)[80].has(0));
+  assert.equal(right(rec, createSolver(rec, {looks: 0}).solve(rec.frames).placed, 'A', a), 160);
 });

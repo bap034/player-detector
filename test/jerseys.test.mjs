@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canSkipGrass, createHalfSplit, hasShirts, shirtLab} from '../lab/jerseys.js';
+import {canSkipGrass, createHalfSplit, hasShirts, learnShirts, shirtLab} from '../lab/jerseys.js';
 import {withTeams} from '../lab/replay.js';
 
 const US = '#f4f4f4', THEM = '#112454', size = {length: 110, width: 40, endzone: 20};
@@ -58,4 +58,33 @@ test('a recording uses the new readings when it has them, and the old way when a
   assert.equal(hasShirts(rec(false)), false);
   assert.deepEqual(last(withTeams(rec(true))), ['them', 'us', 'them', 'us', 'them', 'us', 'them', 'us']);
   assert.deepEqual(last(withTeams(rec(true), {jerseys: 'old'})), last(withTeams(rec(false))));
+});
+
+/** Seven a side in shirts far from the colours picked (red and white, both dark in shade), some looks marked. */
+function shaded(marked, more = {}) {
+  const looks = Array.from({length: 12}, (_, l) => ({t: l / 4, people: Array.from({length: 14}, (_, i) => {
+    const ours = i < 7, shirt = ours ? [12 + (i + l) % 4, 10, 8 + i % 3] : [26 + (i + l) % 4, 2, -5 + i % 3];
+    return {x: 10 + 6 * i, y: 20, u: 50 * i, v: 100, lens: 0, lab: shirt, shirt, box: {score: 0.9}};
+  })}));
+  const players = Array.from({length: 7}, (_, i) => ({player_id: `id-${i}`, u: 50 * i, v: 100}));
+  return {size, colors: {us: '#da4351', them: '#ffffff'}, looks, frames: marked.map(l => ({time_s: l / 4, players})), ...more};
+}
+const teamsOf = rec => rec.looks.flatMap(look => look.people.map((p, i) => p.team === (i < 7 ? 'us' : 'them')));
+
+test('shirts that read as neither colour picked are learned from those marked', () => {
+  const off = withTeams(shaded([0]), {learn: 'never'});
+  assert.ok(teamsOf(off).filter(Boolean).length < 40);
+  const rec = withTeams(shaded([0]));
+  assert.ok(rec.unread && rec.learned);
+  assert.ok(teamsOf(rec).every(Boolean));
+  assert.ok(rec.looks[0].people[0].lean > 0 && rec.looks[0].people[9].lean < 0);
+});
+
+test('shirts are not learned from too few marks, or from a start the lab picked', () => {
+  assert.equal(learnShirts(shaded([])), null);
+  assert.equal(learnShirts(shaded([0], {picked: true})), null);
+  const few = shaded([0]);
+  few.frames[0].players = few.frames[0].players.slice(0, 2);
+  assert.equal(learnShirts(few), null);
+  assert.equal(withTeams(few).unread, true);
 });

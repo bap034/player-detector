@@ -31,6 +31,10 @@ export const SOLVER = {
   share: 1,         // two players on one person
   rounds: 16,       // of bargaining, at most
   edge: 1.6,        // yards past the field's lines
+  watcher: 3,       // someone standing about at a sideline: an observer or a sub, not a player (see watching)
+  watchIn: 1.5,     // yards inside the line that still counts as at it
+  watchFor: 6,      // seconds either side they're looked for in the same place
+  watchShare: 0.7,  // of those looks with someone there
   before: 20,       // ways to reach each person that are considered
   tall: 1.2,        // a box this many times a person's height may hold two: one behind the other (see behind)
   back: 0.5,        // cost of being the one behind
@@ -48,6 +52,53 @@ export function behind(fit, p, tall = SOLVER.tall) {
   const [x, y, z] = fit.centre;   // the ground, raised to head height
   const at = F.pixelToField({...fit, centre: [x, y, z - PERSON_YARDS]}, p.box.x + p.box.w / 2, p.box.y);
   return at && Math.hypot(at.x - p.x, at.y - p.y) > 1 ? at : null;
+}
+
+/**
+ * Who has been standing about at a sideline, or past it, for a while: observers, subs and spectators do, players
+ * hardly ever. Not someone who came there from the field, or goes back onto it: a player waiting out a stoppage.
+ * [look] → Set of indexes into its people.
+ */
+export function watching(rec, {watchIn, watchFor, watchShare, sure} = SOLVER) {
+  const at = p => p.y < watchIn || p.y > rec.size.width - watchIn;
+  const near = rec.looks.map(look => look.people.filter(p => at(p) && (p.box?.score ?? 1) >= sure));
+  const inside = p => Math.min(p.y, rec.size.width - p.y);
+  // followed from look to look, nearest first, do they come from the field (way -1) or go onto it (1)?
+  const memo = rec.looks.map(() => new Map());
+  const walks = (l, i, way) => {
+    const been = [];
+    let now = l, who = i, found = false;
+    while (true) {
+      const known = memo[now].get(`${who} ${way}`);
+      if (known != null) { found = known; break; }
+      been.push([now, who]);
+      const p = rec.looks[now].people[who];
+      if (inside(p) > watchIn + 2) { found = true; break; }
+      let next = null;
+      for (let g = 1; g <= 3 && !next && rec.looks[now + way * g]; g++) {
+        let gap = 1 + 0.4 * g;
+        rec.looks[now + way * g].people.forEach((q, j) => {
+          const d = Math.hypot(q.x - p.x, q.y - p.y);
+          if (d < gap && (q.box?.score ?? 1) >= sure) { gap = d; next = [now + way * g, j]; }
+        });
+      }
+      if (!next) break;
+      [now, who] = next;
+    }
+    for (const [k, j] of been) memo[k].set(`${j} ${way}`, found);
+    return found;
+  };
+  return rec.looks.map((look, l) => new Set(look.people.flatMap((p, i) => {
+    if (!at(p)) return [];
+    let there = 0, of = 0;
+    for (const way of [-1, 1]) {
+      for (let k = l + way; rec.looks[k] && Math.abs(rec.looks[k].t - look.t) <= watchFor; k += way) {
+        of++;
+        if (near[k].some(q => Math.hypot(q.x - p.x, q.y - p.y) < 1)) there++;
+      }
+    }
+    return of >= 12 && there >= watchShare * of && !walks(l, i, -1) && !walks(l, i, 1) ? [i] : [];
+  })));
 }
 
 /** Everyone found, and the ways to get from one to the next, with what each turn costs. */
@@ -105,8 +156,10 @@ function buildGraph(rec, o) {
   }
   // a tall box's colour is read between the two of them: it says nothing about either
   const tint = Float64Array.from(people, ({p, two}) => (two ? Math.min(o.unknown, colourCost(p, o)) : colourCost(p, o)));
-  const own = Float64Array.from(people, ({p, back}, n) => tint[n] + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
-  return {people, byLook, idOf, backOf, into, from, to, at, turn, skipped, run, tint, own,
+  const watchers = o.watcher && size ? watching(rec, o) : null;
+  const idle = Float64Array.from(people, ({l, index}) => (watchers?.[l].has(index) ? o.watcher : 0));
+  const own = Float64Array.from(people, ({p, back}, n) => tint[n] + idle[n] + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
+  return {people, byLook, idOf, backOf, into, from, to, at, turn, skipped, run, tint, idle, own,
     cost: new Float64Array(from.length), via: new Int32Array(from.length)};
 }
 
@@ -192,16 +245,18 @@ function settle(g, o, pins, last) {
 
 /**
  * A mark says whose shirt it is, whatever its colour was read as: that person's colour then costs its player
- * nothing, before and after, for as long as they stand where they were marked. Adds to looks (Map id → each person's cost).
+ * nothing, before and after, for as long as they stand where they were marked. Nor does standing about at a sideline. Adds to looks (Map id → each person's cost).
  */
 function knownColour(g, o, pins, looks) {
-  if (!o.known) return looks;
   const out = new Map(looks ?? []);
   for (const [id, list] of pins) {
-    const mine = Float64Array.from(looks?.get(id) ?? new Float64Array(g.people.length)), done = new Set();
-    const free = n => { if (!done.has(n)) { done.add(n); mine[n] -= g.tint[n]; } };
+    const mine = Float64Array.from(looks?.get(id) ?? new Float64Array(g.people.length)), done = new Set(), here = new Set();
+    const free = (n, pin) => {
+      if (!here.has(n)) { here.add(n); mine[n] -= g.idle[n]; }
+      if (!done.has(n) && o.known && Math.abs(g.people[n].t - g.people[pin].t) <= o.known) { done.add(n); mine[n] -= g.tint[n]; }
+    };
     for (const pin of list) {
-      free(pin);
+      free(pin, pin);
       for (const way of [-1, 1]) {
         let at = g.people[pin];
         for (let l = at.l + way, missed = 0; g.byLook[l] && missed < 3; l += way) {
@@ -211,11 +266,10 @@ function knownColour(g, o, pins, looks) {
             if (d < gap && !g.people[n].back) { gap = d; best = n; }
           }
           if (best == null) { missed++; continue; }
-          if (Math.abs(g.people[best].t - g.people[pin].t) > o.known) break;
           if (Math.hypot(g.people[best].x - g.people[pin].x, g.people[best].y - g.people[pin].y) > o.knownWithin) break;
           missed = 0;
           at = g.people[best];
-          free(best);
+          free(best, pin);
         }
       }
     }

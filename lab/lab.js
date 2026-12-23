@@ -574,9 +574,13 @@ function prepare() {
 
 const splitNow = () => withTeams(lab.rec, {jerseys: $('new-jerseys').checked ? 'new' : 'old'});
 
+/** The marks, to tell whether shirts learned from them (learnShirts) are out of date. */
+const marksNow = () => JSON.stringify(lab.rec.frames.map(f => [f.time_s, f.players]));
+
 /** Everyone seen, in teams; and what is tracked: the same up to the point's end. */
 function resetTracked() {
   lab.teamed = splitNow();
+  lab.learnedFrom = marksNow();
   lab.tracked = upToEnd(lab.teamed);
   lab.solver = null;
 }
@@ -602,6 +606,7 @@ function waitToWorkOut() {
 function rerun() {
   if (!lab.teamed) return;
   lab.pending = null;
+  if (lab.teamed.unread && lab.learnedFrom !== marksNow()) resetTracked();
   lab.tracked.frames = upToEnd(lab.rec).frames;
   const correct = $('correct').checked, fill = $('fill').checked;
   try {
@@ -1214,7 +1219,9 @@ function render() {
   $('time').textContent = `${clock(here.t)}.${String(Math.round((here.t % 1) * 100)).padStart(2, '0')}`;
   const ours = here.people.filter(p => p.team === 'us').length;
   say('look-state', `Look ${lab.index + 1} of ${lab.teamed.looks.length}: ${here.people.length} people found, ${ours} in your colour.` +
-    (entry ? ` ${entry.placed.size} players on someone, ${entry.coasting.size} carried on unseen.` : isAfter(lab.rec, here.t) ? ' (after the point)' : ' (the start)'));
+    (entry ? ` ${entry.placed.size} players on someone, ${entry.coasting.size} carried on unseen.` : isAfter(lab.rec, here.t) ? ' (after the point)' : ' (the start)') +
+    (lab.teamed.learned ? ' Teams told apart by the shirts of those you marked: they don\'t read as the colours picked.'
+      : lab.teamed.unread ? ' Few shirts read as the colours picked: mark the whole line at one look and the teams are told apart from that.' : ''));
   renderCheck(entry);
   renderEnd();
   renderScore();
