@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../src/field_calibration.js';
-import {behind, betweenChecks, createSolver, nextCheck, solved, watching} from '../lab/solver.js';
+import {behind, betweenChecks, createSolver, nextCheck, solved, strolling, watching} from '../lab/solver.js';
 import {learnLooks, lookOf, covered, hasLooks, PATCH} from '../lab/looks.js';
 import {replay, KIND} from '../lab/replay.js';
 import {playing, subOff, subOn} from '../lab/subs.js';
@@ -267,4 +267,19 @@ test('no check is asked for while play is stopped for a substitution, and one is
     assert.ok(t <= 40 || t >= 75, `asked at ${t}`);
     checked = {...checked, frames: [...checked.frames, {time_s: t, players: all(playing(checked, t))}].sort((a, b) => a.time_s - b.time_s)};
   }
+});
+
+test('an observer strolling along the sideline is told from players there, even coming from the field', () => {
+  // people: [x, y] at t; one look in ten the finder misses them
+  const look = (...who) => ({size: {length: 110, width: 40, endzone: 20}, looks: Array.from({length: 161}, (_, l) => ({t: l / 4,
+    people: who.map((at, i) => ({...at(l / 4), n: i})).filter((p, i) => (l + 3 * i) % 10 !== 9)}))});
+  const observer = t => (t < 6 ? {x: 12, y: 13 - 2 * t} : {x: 12 + 0.9 * (t - 6), y: 1});
+  const waiting = t => ({x: 60 + 0.4 * Math.sin(t), y: Math.max(1, 20 - 2 * t)});                // a stoppage
+  const cutter = t => ({x: 40 + 6 * Math.sin(t / 2), y: 12 + 11.5 * Math.cos(t)});                // down the line and back
+  const crowd = [70, 71.5, 73, 74.5, 76, 77.5].map(x => t => ({x: x + 0.3 * Math.sin(t + x), y: 39.5}));   // side by side
+  const rec = look(observer, waiting, cutter, ...crowd), idle = strolling(rec);
+  const seen = new Map();
+  rec.looks.forEach(({people}, l) => idle[l].forEach(i => seen.set(people[i].n, (seen.get(people[i].n) ?? 0) + 1)));
+  assert.deepEqual([...seen.keys()], [0]);
+  assert.ok(seen.get(0) > 110);
 });

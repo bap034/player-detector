@@ -36,6 +36,10 @@ export const SOLVER = {
   watchIn: 1.5,     // yards inside the line that still counts as at it
   watchFor: 6,      // seconds either side they're looked for in the same place
   watchShare: 0.7,  // of those looks with someone there
+  strollIn: 2,      // yards inside the line, for someone strolling along it (see strolling)
+  strollFor: 8,     // seconds they've kept to it
+  strollAlong: 4,   // yards along it they've gone
+  strollPace: 3,    // yards a second at most
   before: 20,       // ways to reach each person that are considered
   tall: 1.2,        // a box this many times a person's height may hold two: one behind the other (see behind)
   back: 0.5,        // cost of being the one behind
@@ -102,6 +106,48 @@ export function watching(rec, {watchIn, watchFor, watchShare, sure} = SOLVER) {
   })));
 }
 
+/**
+ * Who strolls along a sideline: an observer keeping up with play, even one who came there from the field. Players
+ * at a line stand still in a stoppage, and in play soon leave it. Followed from look to look one to one, so not
+ * from one person in a crowd to the next. [look] → Set of indexes into its people.
+ */
+export function strolling(rec, {strollIn, strollFor, strollAlong, strollPace, sure} = SOLVER) {
+  const out = rec.looks.map(() => new Set());
+  const near = rec.looks.map(look => look.people.flatMap((p, i) =>
+    (Math.min(p.y, rec.size.width - p.y) < strollIn && (p.box?.score ?? 1) >= sure ? [{i, x: p.x, y: p.y}] : [])));
+  const nearest = (p, others) => {
+    let best = null, d = Infinity;
+    for (const q of others) {
+      const e = Math.hypot(q.x - p.x, q.y - p.y);
+      if (e < d) { d = e; best = q; }
+    }
+    return {best, d};
+  };
+  let open = [];   // walks not lost for more than a second
+  const done = walk => {
+    const xs = walk.map(({p}) => p.x);
+    if (walk.at(-1).t - walk[0].t >= strollFor && Math.max(...xs) - Math.min(...xs) >= strollAlong) for (const {l, p} of walk) out[l].add(p.i);
+  };
+  near.forEach((here, l) => {
+    const t = rec.looks[l].t, taken = new Set(), ends = open.map(walk => walk.at(-1).p);
+    open = open.filter(walk => {
+      const last = walk.at(-1);
+      const {best, d} = nearest(last.p, here);
+      if (best && !taken.has(best) && d <= 0.3 + strollPace * (t - last.t) && nearest(best, ends).best === last.p) {
+        taken.add(best);
+        walk.push({l, t, p: best});
+      } else if (t - last.t > 1) {
+        done(walk);
+        return false;
+      }
+      return true;
+    });
+    for (const p of here) if (!taken.has(p)) open.push([{l, t, p}]);
+  });
+  open.forEach(done);
+  return out;
+}
+
 /** Everyone found, and the ways to get from one to the next, with what each turn costs. */
 function buildGraph(rec, o) {
   const people = [], byLook = [], idOf = [], backOf = new Map();
@@ -158,7 +204,8 @@ function buildGraph(rec, o) {
   // a tall box's colour is read between the two of them: it says nothing about either
   const tint = Float64Array.from(people, ({p, two}) => (two ? Math.min(o.unknown, colourCost(p, o)) : colourCost(p, o)));
   const watchers = o.watcher && size ? watching(rec, o) : null;
-  const idle = Float64Array.from(people, ({l, index}) => (watchers?.[l].has(index) ? o.watcher : 0));
+  const strollers = o.watcher && o.strollFor && size ? strolling(rec, o) : null;
+  const idle = Float64Array.from(people, ({l, index}) => (watchers?.[l].has(index) || strollers?.[l].has(index) ? o.watcher : 0));
   const own = Float64Array.from(people, ({p, back}, n) => tint[n] + idle[n] + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
   return {people, byLook, idOf, backOf, into, from, to, at, turn, skipped, run, tint, idle, own,
     cost: new Float64Array(from.length), via: new Int32Array(from.length)};

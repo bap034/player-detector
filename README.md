@@ -317,7 +317,10 @@ whole line at one look is enough to start). And someone standing about at a side
 there from the field or goes back onto it (a player waiting out a stoppage), nor, for that player, someone marked
 there, for as long as they stand there. On the first point of a second game
 (red against white, observers in orange), scored on the user's later marks: 69 → 87% right after the 9 checks to
-"Enough", 50 → 85% after 3; the first game's points are unchanged. Tried and left out: learning from marks always
+"Enough", 50 → 85% after 3; the first game's points are unchanged. An observer may also keep up with play along the
+line: someone who stays within 2 yd of it for 8 s and gets 4 yd along it at no more than a stroll (`strolling`) costs
+the same, wherever they came from. On that game's second point: 75 → 90% right after 5 checks, the same from 7 on;
+the other points unchanged, and none of our players was taken for one at any look. Tried and left out: learning from marks always
 (better on one point, worse on another), and being stricter about how far past the lines a player can be.
 
 A mark is believed over the jersey: whatever colour the person marked was read as costs that player nothing for up
