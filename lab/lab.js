@@ -6,6 +6,7 @@ import * as P from '../src/line_placement.js';
 import * as M from '../src/points_model.js';
 import * as S from '../src/stats_import.js';
 import {detectPeople} from '../src/person_detector.js';
+import {createJoinedStage, outOfView} from './joined_stage.js';
 import {createPanoramaStage, drawFieldLines, fieldMapBase, mapPoint, clock} from '../src/panorama_stage.js';
 import {canSkipGrass, hasShirts, shirtLab} from './jerseys.js';
 import {badges, byPerson, inkOn, place} from './labels.js';
@@ -673,19 +674,68 @@ function openStage() {
   if (!lab.panorama) return;
   lab.stage?.close();
   $('no-picture').hidden = true;
-  lab.stage = createPanoramaStage({
-    stage: $('stage'), canvas: $('canvas'), file: lab.panorama,
-    at_s: () => look()?.t ?? lab.doc?.points[0]?.start_s ?? 0,
-    overlay: drawOverlay,
+  const at_s = () => look()?.t ?? lab.doc?.points[0]?.start_s ?? 0;
+  const ask = (u, v, event) => askWho(u, v, event.clientX, event.clientY);
+  lab.stage = null;
+  // both lenses in one picture, once it's known where the camera is
+  if (lab.rec && !lab.noJoin) {
+    try {
+      lab.stage = createJoinedStage({
+        stage: $('stage'), canvas: $('canvas'), file: lab.panorama, fit: lab.rec.fit, size: lab.rec.size, at_s, overlay: drawOverlay,
+        // at midfield both lenses see the same people: the one someone was found in
+        onClick: (seen, event) => { const {u, v} = seen.find(p => P.personAt(look()?.people ?? [], p.u, p.v)) ?? seen[0]; ask(u, v, event); },
+        onMoved: () => { lab.framed = false; },
+        onLost: () => { lab.noJoin = true; openStage(); },
+      });
+    } catch (error) {
+      console.warn('The lenses can\'t be joined here', error);
+    }
+  }
+  lab.stage ??= createPanoramaStage({
+    stage: $('stage'), canvas: $('canvas'), file: lab.panorama, at_s, overlay: drawOverlay,
     onClick: ({u, v}) => {
       const at = lab.stage.toScreen(u, v), rect = $('canvas').getBoundingClientRect();
       askWho(u, v, rect.left + at.x, rect.top + at.y);
     },
   });
-  requestAnimationFrame(() => lab.stage.fitView());
+  $('zoom-row').hidden = !lab.stage.joined;
+  lab.framed = lab.stage.joined && $('auto-zoom').checked;
+  requestAnimationFrame(() => (lab.framed ? showPlayers() : lab.stage?.fitView()));
 }
 
-new ResizeObserver(() => lab.stage?.fitView()).observe($('stage'));
+new ResizeObserver(() => (lab.framed ? showPlayers() : lab.stage?.fitView())).observe($('stage'));
+
+// The view follows our players (lab.framed) from each jump on, until it's zoomed or moved by hand.
+
+/** Where our players are at this look, in the joined picture: those tracked, those marked, and the last place of those lost. */
+function playerBoxes() {
+  const here = look(), stage = lab.stage;
+  if (!here || !stage?.joined || !lab.rec) return [];
+  const entry = resultAt(here.t);
+  const frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
+  const boxes = [...entry?.placed.values() ?? []].map(at => here.people[at.index]?.box).filter(Boolean);
+  const spots = (frame?.players ?? []).map(p => ({u: p.u, v: p.v}));
+  for (const spot of entry?.coasting.values() ?? []) spots.push(F.fieldToPixel(lab.rec.fit, spot));
+  return [...boxes, ...spots.filter(Boolean).map(({u, v}) => ({x: u - 15, y: v - 45, w: 30, h: 45}))].map(stage.boxIn);
+}
+
+function showPlayers(smoothly = false) {
+  const boxes = playerBoxes();
+  lab.framed = true;
+  if (boxes.length) lab.stage.show(boxes, smoothly);
+  else lab.stage?.fitView();
+}
+
+/** While it follows them: the view moves only once someone is leaving it. */
+function keepPlayersIn() {
+  if (!lab.framed || !lab.stage?.joined) return;
+  const boxes = playerBoxes();
+  if (boxes.length && outOfView(boxes, lab.stage.view, lab.stage.size())) showPlayers(true);
+}
+
+$('show-players').addEventListener('click', () => showPlayers(true));
+$('show-field').addEventListener('click', () => { lab.framed = false; lab.stage?.fitView(); });
+$('auto-zoom').addEventListener('change', () => { lab.framed = $('auto-zoom').checked; if (lab.framed) showPlayers(true); });
 
 const look = () => lab.teamed?.looks[lab.index] ?? null;
 const resultAt = t => {
@@ -715,24 +765,26 @@ function ignored(person) {
 function drawOverlay(ctx, stage) {
   const here = look();
   if (!here || !lab.rec) return;
-  drawFieldLines(ctx, stage, lab.rec.fit, lab.rec.size, 'rgba(61,139,253,0.35)');
+  if (stage.joined) stage.drawLines(ctx, 'rgba(61,139,253,0.35)');
+  else drawFieldLines(ctx, stage, lab.rec.fit, lab.rec.size, 'rgba(61,139,253,0.35)');
+  const boxOn = b => (stage.joined ? stage.boxOf(b) : {...stage.toScreen(b.x, b.y), w: b.w * stage.view.scale, h: b.h * stage.view.scale});
   for (const person of here.people) {
     const b = person.box;
-    const at = stage.toScreen(b.x, b.y);
+    const at = boxOn(b);
     ctx.lineWidth = 1;
     ctx.strokeStyle = ignored(person) ? 'rgba(150,150,150,0.3)'
       : person.team === 'us' ? 'rgba(255,255,255,0.8)' : person.team === 'them' ? 'rgba(90,120,220,0.8)' : 'rgba(255,170,60,0.8)';
     ctx.setLineDash(b.score < P.TRACKING.sure ? [2, 3] : []);
-    ctx.strokeRect(at.x, at.y, b.w * stage.view.scale, b.h * stage.view.scale);
+    ctx.strokeRect(at.x, at.y, at.w, at.h);
     ctx.setLineDash([]);
   }
   const entry = resultAt(here.t);
   const tags = [];
-  const boxOf = ({box: b}) => ({...stage.toScreen(b.x, b.y), w: b.w * stage.view.scale, h: b.h * stage.view.scale});
+  const boxOf = ({box}) => boxOn(box);
   const sureOf = new Set((lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6)?.players ?? []).map(p => p.player_id));   // marked here: no doubt
   for (const [index, ids] of byPerson(entry?.placed ?? new Map(), lab.rec.players)) {
     const person = here.people[index];
-    const at = stage.toScreen(person.u, person.box.y), box = boxOf(person);
+    const box = boxOf(person), at = {x: box.x + box.w / 2, y: box.y};
     if (ids.length > 1) {   // several on one box: one tag, a piece for each
       tags.push({at, box, parts: ids.map(id => ({text: badgeOf(id) + (entry.placed.get(id).doubt && !sureOf.has(id) ? '?' : ''), color: colorOf(id)}))});
       continue;
@@ -969,7 +1021,10 @@ function unmark(id) {
 function goTo(index) {
   closeWho();
   if (!lab.teamed) return;
+  const was = lab.index;
   lab.index = Math.max(0, Math.min(lab.teamed.looks.length - 1, index));
+  // a jump, not a step or playing on: to where our players are now
+  if (Math.abs(lab.index - was) * STEP > 1 && lab.stage?.joined && $('auto-zoom').checked) showPlayers();
   lab.stage?.seek(look().t);
   if (lab.pending != null && lab.pending !== look().t) rerun();   // marks left behind: now they count
   else render();
@@ -1320,6 +1375,9 @@ document.addEventListener('keydown', event => {
   } else if (/^[ad]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     goToStop(event.key.toLowerCase() === 'd' ? 1 : -1);
+  } else if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey && !event.altKey && lab.stage?.joined) {
+    event.preventDefault();
+    showPlayers(true);
   } else if (/^[cex]$/i.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey && lab.teamed) {
     event.preventDefault();
     if (event.key.toLowerCase() === 'c') goToCheck();
@@ -1384,6 +1442,7 @@ function render() {
   renderEvents();
   renderStrip();
   renderMap(here);
+  keepPlayersIn();
   lab.stage?.draw();
 }
 

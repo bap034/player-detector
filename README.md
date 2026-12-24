@@ -331,6 +331,16 @@ to them between any two marks. On a second take of the third point, scored on th
 after 11 checks, and 16 → 1 more moments to fix; the other recordings stay within about a point. Tried and left
 out: counting a jersey less when the person hasn't moved.
 
+**The picture** (`lab/joined.js`, `lab/joined_stage.js`): Veo's panorama stacks its two lenses; the lab shows them as
+one picture, joined by the graphics chip (WebGL 2) as each frame is shown, with nothing processed ahead or saved.
+Each spot is looked up where it is on the ground, and the lenses are 7 cm apart, so they meet to about a pixel;
+one fades into the other at midfield. It's a view all round from the camera, so straight lines bend, but people
+aren't stretched. At each jump (`C`, `D`, the time bar…) it zooms to our players: those tracked, those marked, and
+where those lost were last seen; stepping and playing, it moves only when one is leaving it, and not at all once you've
+zoomed or dragged, until the next jump. `F` or **Your players** brings them back, **Whole field** shows it all.
+Recordings, clicks and the player finder still go by the panorama's own pixels. Without WebGL 2 it's the two halves,
+as on the site.
+
 **Substitutions** during the point, after an injury say (`lab/subs.js`): click the player and **Sub off**, or use
 **sub off** in the players' list. They're followed no further, any later marks of them are set aside, and their spot
 stays empty while people walk off and on. Once the new player is in play, click them and **Add player…**: the team's

@@ -34,7 +34,7 @@ test('the page loads the app through the import map, not a script src', () => {
 test('the lab is stamped too: every file it loads carries the version', () => {
   const page = `<head>\n${BEGIN}\n${END}\n</head>`;
   const stamped = stamp(page, '7', ['a.js'], labBlock);
-  for (const file of ['../src/style.css?v=7', 'lab.css?v=7', '../src/a.js?v=7', './checks.js?v=7', './jerseys.js?v=7', './labels.js?v=7', './looks.js?v=7', './point_end.js?v=7', './solver.js?v=7', './subs.js?v=7', './replay.js?v=7', 'src="lab.js?v=7"']) {
+  for (const file of ['../src/style.css?v=7', 'lab.css?v=7', '../src/a.js?v=7', './checks.js?v=7', './jerseys.js?v=7', './joined.js?v=7', './joined_stage.js?v=7', './labels.js?v=7', './looks.js?v=7', './point_end.js?v=7', './solver.js?v=7', './subs.js?v=7', './replay.js?v=7', 'src="lab.js?v=7"']) {
     assert.ok(stamped.includes(file), file);
   }
   assert.equal(stamp(stamped, '8', ['a.js'], labBlock), stamp(page, '8', ['a.js'], labBlock));
