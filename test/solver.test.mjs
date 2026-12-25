@@ -283,3 +283,43 @@ test('an observer strolling along the sideline is told from players there, even 
   assert.deepEqual([...seen.keys()], [0]);
   assert.ok(seen.get(0) > 110);
 });
+
+/** 1 runs, is down from 2 to 6 s with no box, and runs on; 2, of ours, stands beside them all that time. */
+function downed() {
+  const one = t => (t < 2 ? {x: 30 + 5 * t, y: 20} : t <= 6 ? {x: 40, y: 20} : {x: 40 + 5 * (t - 6), y: 20});
+  const two = t => (t < 2 ? {x: 46.2 - 2.5 * t, y: 25 - 2 * t} : {x: 41.2, y: 21});
+  const rec = point([['1', 'us', one], ['2', 'us', two], ['3', 'them', () => ({x: 38.5, y: 19})]], 37, [[0, ['1', '2']], [36, ['1', '2']]]);
+  rec.looks.forEach((look, l) => { if (l >= 8 && l <= 24) look.people.splice(0, 1); });
+  const px = F.fieldToPixel(fit, {x: 40.2, y: 20.2});
+  return {rec, one, loose: l => ({time_s: l / 4, players: [{player_id: '1', u: px.u, v: px.v, loose: true}]})};
+}
+
+test('someone down without a box, marked on the spot as they go down and before they get up, is held there', () => {
+  const {rec, one, loose} = downed();
+  const frames = [rec.frames[0], loose(9), loose(23), rec.frames[1]];
+  const solver = createSolver(rec), {placed, carried} = solver.solve(frames);
+  for (let l = 9; l <= 23; l++) {
+    assert.equal(placed[l].has('1'), false, `look ${l}`);
+    assert.ok(carried[l].get('1').held);
+    assert.ok(Math.hypot(carried[l].get('1').x - 40.2, carried[l].get('1').y - 20.2) < 0.1);
+    assert.equal(carried[l].has('2'), false);   // nobody else is taken to be there
+  }
+  assert.equal(right({...rec, looks: rec.looks.slice(0, 8)}, placed, '1', one), 8);
+  assert.ok(placed.slice(26).every((m, k) => rec.looks[k + 26].people[m.get('1').index].x > 41.5));
+  // taking the marks away again takes the spots away
+  assert.ok(solver.solve(rec.frames).carried.every(m => !m.get('1')?.held));
+  // and these aren't scored: there's no box to find them by
+  assert.equal([...solver.hidden(frames)].at(-1)?.of ?? 0, 0);
+});
+
+test('while down, a low box where they lie is theirs; one mark says nothing about later', () => {
+  const {rec, loose} = downed();
+  const low = person(40.3, 20);
+  low.box = {...low.box, y: low.box.y + low.box.h * 0.5, h: low.box.h * 0.5};
+  rec.looks[15].people.push(low);
+  const {placed, carried} = createSolver(rec).solve([rec.frames[0], loose(9), loose(23), rec.frames[1]]);
+  assert.equal(placed[15].get('1').index, 2);
+  assert.ok(carried[16].get('1').held);
+  const once = createSolver(rec).solve([rec.frames[0], loose(9), rec.frames[1]]);
+  assert.deepEqual(once.carried.map((m, l) => (m.get('1')?.held ? l : null)).filter(l => l != null), [9]);
+});

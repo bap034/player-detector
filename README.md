@@ -351,6 +351,12 @@ without a check; the next check is as play goes on. The Substitutions row lists 
 removes one that never happened. Kept in the recording (`subs`, `names`). When the stats have no line for the point,
 or not all seven, the places left (P1, P2…) are named with **Add player…** too.
 
+Someone the player finder misses (down hurt, or hidden behind others) can be marked without a box: click where they
+touch the ground, then **Not this box: mark this exact spot** (`0`) and their name. The mark is kept with
+`loose: true`, only that player can be there, and marked twice within 2 yd with no box at one of them, they're held
+there in between (`lying` in `lab/solver.js`), on a low box if one was found. So mark them as they go down and again
+just before they get up.
+
 When to stop (`lab/checks.js`): each check keeps how many players were shown wrong before it. It says **Enough**
 once no stretch is longer than a fifth of the point (at least 8 s, at most 17) and at most 2 players were wrong in
 the last two checks; until then, at least how many more. It stays so while more are made, as those go where

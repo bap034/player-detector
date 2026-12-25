@@ -28,7 +28,7 @@ export function checkOf(rec, frame, before, base = 0) {
   const wrong = frame.players.filter(p => {
     if (cameOn(p.player_id)) return false;
     const shown = before.get(p.player_id);
-    return !shown || Math.hypot(shown.u - p.u, shown.v - p.v) > 0.5;
+    return !shown || Math.hypot(shown.u - p.u, shown.v - p.v) > (p.loose || shown.held ? 15 : 0.5);   // a spot without a box is only about right
   }).length;
   const n = frame.check?.n ?? 1 + Math.max(0, ...rec.frames.map(f => f.check?.n ?? 0));
   return {n, fixed: Math.min(frame.players.length, base + wrong)};

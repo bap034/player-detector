@@ -745,7 +745,7 @@ const resultAt = t => {
   const on = p => { const i = people.findIndex(q => Math.hypot(q.u - p.u, q.v - p.v) < 0.1); return i < 0 ? null : i; };
   const frame = lab.rec.frames.find(f => Math.abs(f.time_s - t) < 1e-6);
   const still = new Map([...entry.placed].filter(([id]) => isOn(lab.rec, id, t)));   // not those just subbed off
-  const coasting = new Map([...entry.coasting].filter(([id]) => isOn(lab.rec, id, t)));
+  const coasting = new Map([...entry.coasting].filter(([id]) => isOn(lab.rec, id, t) && !frame?.players.some(p => p.player_id === id)));
   return whileMarking({...entry, placed: still, coasting}, new Map((frame?.players ?? []).map(p => [p.player_id, on(p)])));
 };
 const colorOf = id => COLORS[Math.max(0, lab.rec.players.indexOf(id)) % COLORS.length];
@@ -795,7 +795,7 @@ function drawOverlay(ctx, stage) {
   }
   for (const [id, spot] of entry?.coasting ?? []) {
     const p = F.fieldToPixel(lab.rec.fit, spot);
-    if (p) tags.push({at: stage.toScreen(p.u, p.v - 40), parts: [{text: shortOf(id) + '?', color: colorOf(id)}], hollow: true});
+    if (p) tags.push({at: stage.toScreen(p.u, p.v - 40), parts: [{text: shortOf(id) + (spot.held ? '' : '?'), color: colorOf(id)}], hollow: !spot.held});
   }
   drawTags(ctx, tags);
   // marks: who was marked, in a green ring at their feet; those marked on one spot side by side
@@ -873,11 +873,12 @@ function drawRings(ctx, rings) {
 
 // ---- marking where players really are
 
-function mark(u, v, id = lab.selected) {
+/** loose: on that very spot, whoever's box it's in. */
+function mark(u, v, id = lab.selected, loose = false) {
   const here = look();
   if (!here || id == null) return;
-  const person = P.personAt(here.people, u, v);
-  const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v)};
+  const person = loose ? null : P.personAt(here.people, u, v);
+  const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v), loose: true};
   let frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   keepShown(here, frame);
   if (!frame) {
@@ -909,21 +910,21 @@ $('map').addEventListener('click', event => {
 
 const who = {u: 0, v: 0, ids: [], at: 0};
 
-function askWho(u, v, x, y) {
+function askWho(u, v, x, y, loose = false) {
   const here = look();
   if (!here || !lab.rec) return;
   if (isAfter(lab.rec, here.t)) return say('check-state', 'This is after the point\'s end: nobody is tracked here.');
   if (lab.playing) togglePlay();
   const people = here.people;
-  const person = P.personAt(people, u, v);
+  const boxed = P.personAt(people, u, v), person = loose ? null : boxed;
   const index = person ? people.indexOf(person) : -1;
   const entry = resultAt(here.t);
-  const guess = new Set([...(entry?.placed ?? [])].filter(([, at]) => at.index === index).map(([id]) => id));
+  const guess = new Set([...(entry?.placed ?? [])].filter(([, at]) => index >= 0 && at.index === index).map(([id]) => id));
   const frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v)};
-  const markedHere = new Set((frame?.players ?? []).filter(p => Math.hypot(p.u - spot.u, p.v - spot.v) < 1).map(p => p.player_id));
+  const markedHere = new Set((frame?.players ?? []).filter(p => Math.hypot(p.u - spot.u, p.v - spot.v) < (person ? 1 : 6)).map(p => p.player_id));
   const markedElse = new Set((frame?.players ?? []).map(p => p.player_id).filter(id => !markedHere.has(id)));
-  Object.assign(who, {u, v, ids: playing(lab.rec, here.t)});
+  Object.assign(who, {u, v, x, y, loose, ids: playing(lab.rec, here.t)});
   // Add player is for a place in the line with no name yet if they're on one here; else for an empty spot, if there
   // is one; else for a place with no name that's not marked anywhere, or any
   const empty = emptySpots(lab.rec, here.t).some(sub => sub.in == null);
@@ -932,7 +933,7 @@ function askWho(u, v, x, y) {
   const first = [...guess][0];
   who.at = Math.max(0, who.ids.indexOf(guess.size && !markedHere.has(first) ? first : lab.selected));
   const pop = $('who');
-  pop.innerHTML = `<div class="who-head">Who is this?${person ? '' : ' <span class="muted">(no box here)</span>'}</div>` +
+  pop.innerHTML = `<div class="who-head">Who is this?${person ? '' : ' <span class="muted">(this spot, no box)</span>'}</div>` +
     who.ids.map((id, i) => {
       const notes = [markedHere.has(id) ? 'marked here · pick to undo' : '', guess.has(id) ? 'tracker' : '',
         markedElse.has(id) ? 'marked elsewhere' : ''].filter(Boolean).join(' · ');
@@ -940,6 +941,7 @@ function askWho(u, v, x, y) {
         `<span class="key">${i < 9 ? i + 1 : ''}</span>${chip(id)}` +
         `<span class="name">${escape(plainName(id))}</span><span class="note">${notes}</span></button>`;
     }).join('') +
+    (boxed ? `<button type="button" class="do" data-spot="1">${loose ? 'Back to the box here' : 'Not this box: mark this exact spot'} (0)</button>` : '') +
     (who.slot != null || empty ? '<button type="button" class="do" data-add="1">＋ Add player…</button>' : '') +
     [...new Set([...guess, ...markedHere])].map(id => `<button type="button" class="do" data-off="${escape(String(id))}">Sub off ${escape(plainName(id))} here</button>`).join('');
   pop.hidden = false;
@@ -968,7 +970,7 @@ function pickWho(i) {
   const undo = $('who').dataset.undo.split('\n');
   closeWho();
   if (undo.includes(String(id))) return unmark(id);
-  mark(who.u, who.v, id);
+  mark(who.u, who.v, id, who.loose);
 }
 
 $('who').addEventListener('click', event => {
@@ -978,6 +980,7 @@ $('who').addEventListener('click', event => {
   if (i != null) pickWho(Number(i));
   else if (off != null) { closeWho(); takeOff(lab.rec.players.find(id => String(id) === off)); }
   else if (on != null) pickPlayer(lab.rec.players.find(id => String(id) === on) ?? on);
+  else if (button.dataset.spot) askWho(who.u, who.v, who.x, who.y, !who.loose);
   else if (button.dataset.add) askAdd();
   else if (button.dataset.new) pickNew($('who').querySelector('input').value.trim());
 });
@@ -996,7 +999,8 @@ $('who').addEventListener('keydown', event => {
   } else if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault();
     $('who').querySelectorAll('button')[who.at]?.click();
-  } else if (/^[1-9]$/.test(event.key)) pickWho(Number(event.key) - 1);
+  } else if (event.key === '0') $('who').querySelector('[data-spot]')?.click();
+  else if (/^[1-9]$/.test(event.key)) pickWho(Number(event.key) - 1);
 });
 
 // a click anywhere else closes it (a click on the picture or the map then opens it again there)
@@ -1071,13 +1075,17 @@ function goToCheck() {
   if (next) goTo(lab.teamed.looks.findIndex(l => l.t === next.t));
 }
 
+/** Who's shown on a spot without a box (marked there, or down between two marks): [[id, {u, v, held}]]. */
+const heldAt = entry => [...entry?.coasting ?? []].filter(([, spot]) => spot.held)
+  .map(([id, spot]) => [id, {...F.fieldToPixel(lab.rec.fit, spot), held: true}]).filter(([, spot]) => spot.u != null);
+
 /** Keeps where everyone is shown at this look before the first mark here, to count who was wrong. */
 function keepShown(here, frame) {
   if (lab.shown?.rec === lab.rec.looks && lab.shown.t === here.t) return;
   const entry = resultAt(here.t);
   lab.shown = {rec: lab.rec.looks, t: here.t, base: frame?.check?.fixed ?? 0,
     known: !!entry && (!frame?.players.length || !!frame.check),   // marks from before this was counted: not known
-    at: new Map([...entry?.placed ?? []].map(([id, at]) => [id, here.people[at.index]]))};
+    at: new Map([...[...entry?.placed ?? []].map(([id, at]) => [id, here.people[at.index]]), ...heldAt(entry)])};
 }
 
 function countCheck(frame) {
@@ -1097,6 +1105,7 @@ function confirmAll() {
     const person = here.people[at.index];
     players.push({player_id: id, u: person.u, v: person.v});
   }
+  for (const [id, {u, v}] of heldAt(entry)) if (!players.some(p => p.player_id === id)) players.push({player_id: id, u: r2(u), v: r2(v), loose: true});
   if (!players.length) return;
   if (frame) frame.players = players;
   else {
@@ -1485,7 +1494,7 @@ function renderPlayers(entry) {
   const over = isAfter(lab.rec, here.t);
   const on = playing(lab.rec, here.t);
   $('players').innerHTML = [...on, ...lab.rec.players.filter(id => !on.includes(id))].map(id => {
-    const state = !on.includes(id) ? (lab.rec.subs.some(sub => sub.out === id && sub.t <= here.t + 1e-6) ? 'subbed off' : 'not on yet') : marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.moved?.includes(id) ? 'worked out next' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.has(id) ? 'not seen'
+    const state = !on.includes(id) ? (lab.rec.subs.some(sub => sub.out === id && sub.t <= here.t + 1e-6) ? 'subbed off' : 'not on yet') : marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.moved?.includes(id) ? 'worked out next' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.get(id)?.held ? 'here, no box' : entry?.coasting.has(id) ? 'not seen'
       : over ? 'point over' : 'missing: click them';
     const others = (together.get(entry?.placed.get(id)?.index) ?? []).filter(other => other !== id);
     const sharing = others.length ? ` <span class="with">shares a box with ${others.map(chip).join('')}</span>` : '';
@@ -1603,7 +1612,7 @@ function renderMap(here) {
   svg += texts;
   for (const [id, spot] of entry?.coasting ?? []) {
     const m = mapPoint(size, spot);
-    svg += `<circle style="pointer-events:none" cx="${m.x}" cy="${m.y}" r="2.4" fill="none" stroke="${colorOf(id)}" stroke-dasharray="1 0.7" stroke-width="0.6"/>`;
+    svg += `<circle style="pointer-events:none" cx="${m.x}" cy="${m.y}" r="2.4" fill="${spot.held ? colorOf(id) : 'none'}" stroke="${colorOf(id)}" stroke-dasharray="1 0.7" stroke-width="0.6"/>`;
   }
   $('map').innerHTML = svg;
 }

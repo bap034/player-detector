@@ -18,6 +18,12 @@ test('a check counts the players shown wrong before it, and keeps its order', ()
   assert.deepEqual(checkOf(r, {time_s: 45, players: all, check: {n: 1, fixed: 1}}, shown, 1), {n: 1, fixed: 3});
 });
 
+test('a mark on the spot, without a box, is right if they were shown about there', () => {
+  const p = {player_id: '1', u: 500, v: 300, loose: true}, r = rec([[30, 0]]);
+  const fixed = shown => checkOf(r, {time_s: 45, players: [p]}, new Map([['1', shown]])).fixed;
+  assert.deepEqual([fixed({u: 508, v: 304, held: true}), fixed({u: 540, v: 300})], [0, 1]);
+});
+
 test('close checks are not enough while players keep turning out wrong', () => {
   const p = progress(rec([[36, 5], [18, 4], [48, 3], [27, 3], [9, 2]]));
   assert.equal(p.count, 5);

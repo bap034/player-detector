@@ -6,43 +6,43 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612250028">
-<link rel="stylesheet" href="lab.css?v=202612250028">
+<link rel="stylesheet" href="../src/style.css?v=202612250104">
+<link rel="stylesheet" href="lab.css?v=202612250104">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612250028",
-    "../src/clips.js": "../src/clips.js?v=202612250028",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612250028",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612250028",
-    "../src/detection.js": "../src/detection.js?v=202612250028",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612250028",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612250028",
-    "../src/game_view.js": "../src/game_view.js?v=202612250028",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612250028",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612250028",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612250028",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612250028",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612250028",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612250028",
-    "../src/points_model.js": "../src/points_model.js?v=202612250028",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612250028",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612250028",
-    "../src/scanner.js": "../src/scanner.js?v=202612250028",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612250028",
-    "../src/zip.js": "../src/zip.js?v=202612250028",
-    "./checks.js": "./checks.js?v=202612250028",
-    "./jerseys.js": "./jerseys.js?v=202612250028",
-    "./joined.js": "./joined.js?v=202612250028",
-    "./joined_stage.js": "./joined_stage.js?v=202612250028",
-    "./labels.js": "./labels.js?v=202612250028",
-    "./looks.js": "./looks.js?v=202612250028",
-    "./point_end.js": "./point_end.js?v=202612250028",
-    "./replay.js": "./replay.js?v=202612250028",
-    "./solver.js": "./solver.js?v=202612250028",
-    "./subs.js": "./subs.js?v=202612250028"
+    "../src/app.js": "../src/app.js?v=202612250104",
+    "../src/clips.js": "../src/clips.js?v=202612250104",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612250104",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612250104",
+    "../src/detection.js": "../src/detection.js?v=202612250104",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612250104",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612250104",
+    "../src/game_view.js": "../src/game_view.js?v=202612250104",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612250104",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612250104",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612250104",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612250104",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612250104",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612250104",
+    "../src/points_model.js": "../src/points_model.js?v=202612250104",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612250104",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612250104",
+    "../src/scanner.js": "../src/scanner.js?v=202612250104",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612250104",
+    "../src/zip.js": "../src/zip.js?v=202612250104",
+    "./checks.js": "./checks.js?v=202612250104",
+    "./jerseys.js": "./jerseys.js?v=202612250104",
+    "./joined.js": "./joined.js?v=202612250104",
+    "./joined_stage.js": "./joined_stage.js?v=202612250104",
+    "./labels.js": "./labels.js?v=202612250104",
+    "./looks.js": "./looks.js?v=202612250104",
+    "./point_end.js": "./point_end.js?v=202612250104",
+    "./replay.js": "./replay.js?v=202612250104",
+    "./solver.js": "./solver.js?v=202612250104",
+    "./subs.js": "./subs.js?v=202612250104"
   }
 }</script>
-<script type="module" src="lab.js?v=202612250028"></script>
+<script type="module" src="lab.js?v=202612250104"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -160,6 +160,7 @@
           <dl><dt>Who is this? <span>(after clicking someone)</span></dt>
             <dd><kbd>1</kbd>–<kbd>9</kbd> pick that player</dd>
             <dd><kbd>↑</kbd> <kbd>↓</kbd> <kbd>enter</kbd> choose from the list</dd>
+            <dd><kbd>0</kbd> not in this box: mark the exact spot (someone down, or hidden)</dd>
             <dd><kbd>esc</kbd> close</dd>
             <dd>also here: sub off, and add player</dd></dl>
         </div>
