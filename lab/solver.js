@@ -43,6 +43,9 @@ export const SOLVER = {
   before: 20,       // ways to reach each person that are considered
   tall: 1.2,        // a box this many times a person's height may hold two: one behind the other (see behind)
   back: 0.5,        // cost of being the one behind
+  wait: 2,          // a look spent waiting at the line for someone marked outside it to come back (see lying)
+  waitFor: 15,      // seconds after that mark, at most
+  waitBefore: 2,    // and before it: until then they were playing
   broken: 30,       // a mark that can't be reached from the one before, when choosing which of the two it's on
   looks: 0.15,      // weight of what a player looks like (see looks.js)
   looksMax: 6,
@@ -171,13 +174,13 @@ function buildGraph(rec, o, spots = []) {
     byLook.push(here);
     idOf.push(ids);
   });
-  // where a player with no box is said to be: someone only they can be (see lying)
+  // where a player with no box is said to be, waits at the line, or has a box past it: someone only they can be (see lying)
   const held = new Map();
-  for (const {l, id, x, y, lens} of spots) {
-    const p = {x, y, lens, team: 'us', box: null};
-    held.set(`${l}|${id}`, people.length);
+  for (const {l, id, x, y, lens, index, wait, out} of spots) {
+    const p = index == null ? {x, y, lens, team: 'us', box: null} : rec.looks[l].people[index];
+    if (index == null && !wait) held.set(`${l}|${id}`, people.length);
     byLook[l].push(people.length);
-    people.push({l, index: -1, t: rec.looks[l].t, x, y, p, scale: pictureScale(rec.fit, p), two: true, held: id});
+    people.push({l, index: index ?? -1, t: rec.looks[l].t, x: p.x, y: p.y, p, scale: pictureScale(rec.fit, p), two: index == null, only: id, held: index == null, wait, out});
   }
   const into = people.map(() => []), from = [], to = [], vx = [], vy = [], dts = [], skipped = [], run = [];
   people.forEach((b, nb) => {
@@ -191,8 +194,8 @@ function buildGraph(rec, o, spots = []) {
       }
     }
     ways.sort((p, q) => p.order - q.order);
-    const near = ways.filter(way => people[way.na].held == null).slice(0, o.before);
-    for (const way of held.size ? near.concat(ways.filter(way => people[way.na].held != null)) : near) {
+    const near = ways.filter(way => people[way.na].only == null).slice(0, o.before);
+    for (const way of spots.length ? near.concat(ways.filter(way => people[way.na].only != null)) : near) {
       into[nb].push(from.length);
       from.push(way.na); to.push(nb);
       vx.push(way.dx / way.dt); vy.push(way.dy / way.dt); dts.push(way.dt);
@@ -215,8 +218,9 @@ function buildGraph(rec, o, spots = []) {
   const watchers = o.watcher && size ? watching(rec, o) : null;
   const strollers = o.watcher && o.strollFor && size ? strolling(rec, o) : null;
   const idle = Float64Array.from(people, ({l, index}) => (watchers?.[l].has(index) || strollers?.[l].has(index) ? o.watcher : 0));
-  const own = Float64Array.from(people, ({p, back}, n) => tint[n] + idle[n] + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
-  return {people, byLook, idOf, backOf, held, into, from, to, at, turn, skipped, run, tint, idle, own,
+  const own = Float64Array.from(people, ({p, back, wait}, n) => (wait ? o.wait : 0) + tint[n] + idle[n] + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
+  const mine = people.flatMap(({only}, n) => (only == null ? [] : [n]));
+  return {people, byLook, idOf, backOf, held, mine, into, from, to, at, turn, skipped, run, tint, idle, own,
     cost: new Float64Array(from.length), via: new Int32Array(from.length)};
 }
 
@@ -274,9 +278,9 @@ function cheapest(g, o, a, b, last, price, looks, enter = -1) {
   return path.reverse();
 }
 
-/** Puts a price on the spots held for other players, so that nobody else is taken to be there. */
+/** Puts a price on the spots and boxes kept for other players, so that nobody else is taken to be there. */
 function keepOff(g, price, id) {
-  for (const n of g.held.values()) if (g.people[n].held !== id) price[n] = 1e5;
+  for (const n of g.mine) if (g.people[n].only !== id) price[n] = 1e5;
   return price;
 }
 
@@ -320,7 +324,7 @@ function knownColour(g, o, pins, looks) {
       if (!done.has(n) && o.known && Math.abs(g.people[n].t - g.people[pin].t) <= o.known) { done.add(n); mine[n] -= g.tint[n]; }
     };
     for (const pin of list) {
-      if (g.people[pin].held != null) continue;   // no box, no shirt
+      if (g.people[pin].held) continue;   // no box, no shirt
       free(pin, pin);
       for (const way of [-1, 1]) {
         let at = g.people[pin];
@@ -328,7 +332,7 @@ function knownColour(g, o, pins, looks) {
           let best = null, gap = o.knownStep;
           for (const n of g.byLook[l]) {
             const d = Math.hypot(g.people[n].x - at.x, g.people[n].y - at.y);
-            if (d < gap && !g.people[n].back) { gap = d; best = n; }
+            if (d < gap && !g.people[n].back && (g.people[n].only ?? id) === id && !g.people[n].held) { gap = d; best = n; }
           }
           if (best == null) { missed++; continue; }
           if (Math.hypot(g.people[best].x - g.people[pin].x, g.people[best].y - g.people[pin].y) > o.knownWithin) break;
@@ -375,7 +379,7 @@ function bargain(g, o, pins, looks, first, last) {
   }
   const paths = new Map([...pins].map(([id, list]) => [id, new Set(list)]));
   for (const leg of legs) for (const n of leg.path) paths.get(leg.id).add(n);
-  return new Map([...paths].map(([id, set]) => [id, [...set].sort((a, b) => a - b)]));
+  return new Map([...paths].map(([id, set]) => [id, [...set].sort((a, b) => g.people[a].l - g.people[b].l || a - b)]));
 }
 
 /** What each player looks like, learned from the paths so far: Map id → each person's cost, or null. */
@@ -396,15 +400,20 @@ function looksFrom(g, o, paths) {
   return out;
 }
 
+const LINE = 1;       // yards past the line: where someone outside the field is kept, as they aren't followed there
 const STAYED = 2;     // yards: marked this close together, with no box at one of them, they were down in between
 const SHORT = 0.75;   // of a standing player's height: the box of someone who's down
 
 /**
  * Where players are said to be without a box: [{l, id, x, y, lens, index?, between?}]. A mark made on the spot
  * (loose), or nowhere near anyone found, is that player whatever the boxes say. Marked twice in about one place, with no
- * box at one of them, they were down there: between is each look in that time, with the index of a low box there if one was found.
+ * box at one of them, they were down there. Marked outside the lines, a player is kept at the line (wait) until
+ * they're found again: the finder hardly sees anyone out there. between is each look in that time, with the index of a low box there if one was found.
  */
-export function lying(rec, frames, lookAt, lastOn = () => Infinity) {
+export function lying(rec, frames, lookAt, lastOn = () => Infinity, o = SOLVER) {
+  const {length, width} = rec.size ?? {length: Infinity, width: Infinity};
+  const past = ({x, y}) => Math.max(-x, x - length, -y, y - width);
+  const toLine = ({x, y}) => ({x: Math.max(-LINE, Math.min(length + LINE, x)), y: Math.max(-LINE, Math.min(width + LINE, y))});
   const marks = new Map(), out = [];
   for (const frame of [...frames].sort((a, b) => a.time_s - b.time_s)) {
     const l = lookAt.get(Math.round(frame.time_s * 1000));
@@ -413,12 +422,13 @@ export function lying(rec, frames, lookAt, lastOn = () => Infinity) {
       const spot = F.pixelToField(rec.fit, u, v);
       if (!spot) continue;
       const none = !!loose || !rec.looks[l].people.some(p => Math.hypot(p.x - spot.x, p.y - spot.y) <= 1.5);
-      marks.set(id, [...(marks.get(id) ?? []), {l, ...spot, none, lens: v >= F.PANORAMA / 2 ? 1 : 0}]);
+      const out = past(spot) > o.edge;
+      marks.set(id, [...(marks.get(id) ?? []), {l, ...(none && out ? toLine(spot) : spot), none, out, lens: v >= F.PANORAMA / 2 ? 1 : 0}]);
     }
   }
   for (const [id, list] of marks) {
     list.forEach((a, k) => {
-      if (a.none) out.push({l: a.l, id, x: a.x, y: a.y, lens: a.lens});
+      if (a.none) out.push({l: a.l, id, x: a.x, y: a.y, lens: a.lens, ...(a.out && {out: true})});
       const b = list[k + 1];
       if (!b || !(a.none || b.none) || b.l > lastOn(id, a.l) || Math.hypot(b.x - a.x, b.y - a.y) > STAYED) return;
       for (let l = a.l + 1; l < b.l; l++) {
@@ -431,8 +441,30 @@ export function lying(rec, frames, lookAt, lastOn = () => Infinity) {
         out.push({l, id, x, y, lens: a.lens, between: true, ...(low == null ? {} : {index: low})});
       }
     });
+    outside(id, list);
   }
   return out;
+
+  /** Around each mark outside the lines, up to the marks either side: the boxes past the line, and waiting at it. */
+  function outside(id, list) {
+    const seen = new Set(out.filter(spot => spot.id === id).map(spot => spot.l)), boxes = new Set();
+    list.forEach((a, k) => {
+      if (!a.out) return;
+      const at = toLine(a), from = list[k - 1]?.l ?? 0, to = Math.min(list[k + 1]?.l ?? Infinity, lastOn(id, a.l), rec.looks.length - 1);
+      for (let l = from; l <= to; l++) {
+        const after = rec.looks[l].t - rec.looks[a.l].t, away = Math.abs(after);
+        if (after > o.waitFor || after < -o.waitBefore) continue;
+        rec.looks[l].people.forEach((p, index) => {
+          if (past(p) <= o.edge || (p.box?.score ?? 1) < o.least || boxes.has(`${l}|${index}`) || Math.hypot(p.x - a.x, p.y - a.y) > o.maxSpeed * away + 3) return;
+          boxes.add(`${l}|${index}`);
+          out.push({l, id, index, out: true});
+        });
+        if (l === from || l === to || l === a.l || seen.has(l)) continue;
+        seen.add(l);
+        out.push({l, id, ...at, lens: a.lens, wait: true, out: true});
+      }
+    });
+  }
 }
 
 /**
@@ -455,11 +487,11 @@ export function createSolver(rec, options = {}) {
   g.lastOn = lastOn;
   /** The marks' spots without a box taken in: the graph is built again only when those change. */
   const takeIn = frames => {
-    const found = lying(rec, frames, lookAt, lastOn), now = JSON.stringify(found);
+    const found = lying(rec, frames, lookAt, lastOn, o), now = JSON.stringify(found);
     if (now === spots) return;
     spots = now;
     lies = found;
-    g = buildGraph(rec, o, found.filter(spot => spot.index == null));
+    g = buildGraph(rec, o, found.filter(spot => spot.index == null || spot.out));
     g.lastOn = lastOn;
     looks = null;
   };
@@ -472,7 +504,7 @@ export function createSolver(rec, options = {}) {
     if (own != null) return own;
     let best = null, gap = 1.5;
     for (const n of g.byLook[l]) {
-      if (g.people[n].back || g.people[n].held != null) continue;   // marks are at the box's feet (see settle)
+      if (g.people[n].back || g.people[n].held || (g.people[n].only ?? player.player_id) !== player.player_id) continue;   // marks are at the box's feet (see settle)
       const d = Math.hypot(g.people[n].x - spot.x, g.people[n].y - spot.y);
       if (d <= gap) { gap = d; best = n; }
     }
@@ -513,7 +545,7 @@ export function createSolver(rec, options = {}) {
       for (const [id, path] of paths) {
         path.forEach((n, k) => {
           const a = g.people[n], next = g.people[path[k + 1]], b = next && next.l <= g.lastOn(id, a.l) ? next : null;
-          if (a.held != null) carried[a.l].set(id, {x: a.x, y: a.y, held: true});
+          if (a.held) carried[a.l].set(id, {x: a.x, y: a.y, held: true, ...(a.out && {out: true})});
           else placed[a.l].set(id, {index: a.index, faint: (a.p.box?.score ?? 1) < o.sure, shared: uses.get(box(n)) > 1, behind: false});
           // not found in between: carried on in a straight line
           for (let l = a.l + 1; b && l < b.l; l++) {

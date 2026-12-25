@@ -1144,7 +1144,7 @@ function goToCheck() {
 
 /** Who's shown on a spot without a box (marked there, or down between two marks): [[id, {u, v, held}]]. */
 const heldAt = entry => [...entry?.coasting ?? []].filter(([, spot]) => spot.held)
-  .map(([id, spot]) => [id, {...F.fieldToPixel(lab.rec.fit, spot), held: true}]).filter(([, spot]) => spot.u != null);
+  .map(([id, spot]) => [id, {...F.fieldToPixel(lab.rec.fit, spot), held: true, out: spot.out}]).filter(([, spot]) => spot.u != null);
 
 /** Keeps where everyone is shown at this look before the first mark here, to count who was wrong. */
 function keepShown(here, frame) {
@@ -1562,7 +1562,7 @@ function renderPlayers(entry) {
   const over = isAfter(lab.rec, here.t);
   const on = playing(lab.rec, here.t);
   $('players').innerHTML = [...on, ...lab.rec.players.filter(id => !on.includes(id))].map(id => {
-    const state = !on.includes(id) ? (lab.rec.subs.some(sub => sub.out === id && sub.t <= here.t + 1e-6) ? 'subbed off' : 'not on yet') : marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.moved?.includes(id) ? 'worked out next' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.get(id)?.held ? 'here, no box' : entry?.coasting.has(id) ? 'not seen'
+    const state = !on.includes(id) ? (lab.rec.subs.some(sub => sub.out === id && sub.t <= here.t + 1e-6) ? 'subbed off' : 'not on yet') : marked?.players.some(p => p.player_id === id) ? 'marked' : entry?.moved?.includes(id) ? 'worked out next' : entry?.placed.has(id) ? (entry.placed.get(id).doubt ? 'not sure' : 'tracked') : entry?.coasting.get(id)?.out ? 'outside the lines' : entry?.coasting.get(id)?.held ? 'here, no box' : entry?.coasting.has(id) ? 'not seen'
       : over ? 'point over' : 'missing: click them';
     const others = (together.get(entry?.placed.get(id)?.index) ?? []).filter(other => other !== id);
     const sharing = others.length ? ` <span class="with">shares a box with ${others.map(chip).join('')}</span>` : '';

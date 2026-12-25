@@ -342,3 +342,35 @@ test('worked out beside the page: the same paths, then the score; dropped when n
   await solving(answer => got.push(answer))({job: 4, frames, all: frames});
   assert.ok(got[0].error);
 });
+
+/** 1 runs out over the near sideline at 2 s, is seen just past it once, then not until back on at 6 s; 2 plays on. */
+function ranOut() {
+  const one = t => (t < 2 ? {x: 40 + t, y: 9 - 4.5 * t} : t < 2.2 ? {x: 42, y: -1} : t < 2.4 ? {x: 42, y: -2.2} : t < 6 ? null : {x: 43, y: 2.5 * (t - 6)});
+  const two = t => ({x: 48 - 0.5 * t, y: 8});
+  const rec = point([['1', 'us', one], ['2', 'us', two], ['3', 'them', () => ({x: 41, y: 1})]], 37, [[0, ['1', '2']]]);
+  const mark = (l, x, y, more) => { const px = F.fieldToPixel(fit, {x, y}); return {time_s: l / 4, players: [{player_id: '1', u: px.u, v: px.v, ...more}]}; };
+  return {rec, one, mark};
+}
+
+test('marked outside the lines, a player is kept at the line till they are back on, and nobody else is taken for them', () => {
+  const {rec, one, mark} = ranOut();
+  for (const out of [mark(9, 42, -2.2), mark(16, 42.5, -2.8, {loose: true})]) {
+    const {placed, carried} = createSolver(rec).solve([rec.frames[0], out]);
+    for (let l = 11; l <= 20; l++) {   // on their way back on after that
+      const at = carried[l].get('1');
+      assert.ok(at?.held && at.out, `look ${l}`);
+      assert.ok(at.y >= -1.01 && at.y < 0.5 && Math.abs(at.x - 42.3) < 0.6);
+    }
+    assert.equal(right({...rec, looks: rec.looks.slice(0, 7)}, placed, '1', one), 7);
+    for (let l = 27; l < 37; l++) assert.ok(Math.hypot(rec.looks[l].people[placed[l].get('1').index].x - 43, 0) < 0.1, `look ${l}`);
+    assert.ok(placed.every((m, l) => rec.looks[l].people[m.get('2').index].y > 7));
+  }
+  // a mark on their box out there is kept
+  assert.equal(createSolver(rec).solve([rec.frames[0], mark(9, 42, -2.2)]).placed[9].get('1').index, 0);
+});
+
+test('a mark at the far side of a long run does not have them waiting there before it', () => {
+  const run = t => ({x: 50, y: 5 + 4.8 * t}), rec = point([['1', 'us', run], ['2', 'us', () => ({x: 20, y: 20})]], 33, [[0, ['1', '2']], [32, ['1']]]);
+  const {placed} = createSolver(rec).solve(rec.frames);
+  assert.ok(right(rec, placed, '1', run) >= 30);
+});

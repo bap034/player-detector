@@ -360,6 +360,11 @@ touch the ground, then **Not this box: mark this exact spot** (`0`) and their na
 there in between (`lying` in `lab/solver.js`), on a low box if one was found. So mark them as they go down and again
 just before they get up.
 
+A player who runs outside the lines isn't followed there: the finder keeps nobody over 3 yd past them, and that's where
+the subs and observers stand. Marked once while out there (on their box or on the spot), they're kept at the line until
+they come back on, for up to 15 s, and are picked up again by themselves; the boxes just past the line are then theirs
+to use, and nobody else's. Without that mark they'd be looked for on the field.
+
 When to stop (`lab/checks.js`): each check keeps how many players were shown wrong before it. It says **Enough**
 once no stretch is longer than a fifth of the point (at least 8 s, at most 17) and at most 2 players were wrong in
 the last two checks; until then, at least how many more. It stays so while more are made, as those go where
