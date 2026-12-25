@@ -5,12 +5,16 @@
 // Stopping by the rule below took 6-9 checks on the one (90-92%) and 5 on the other (94-95%). Pure, no DOM.
 import {betweenChecks, isCheck, nextCheck, SOLVER} from './solver.js';
 import {upToEnd} from './point_end.js';
+import {breaks} from './subs.js';
 
 export const ENOUGH = {
-  gap: 17,      // seconds: no stretch without a check longer than this
+  share: 0.2,   // no stretch without a check longer than this much of the point (see longest),
+  gap: 17,      // but never more than these seconds: players cross as often in a long point as in a short one
+  least: 8,     // and no less than these: a point of 20 s doesn't need a check every 4
   last: 2,      // and in the last checks made,
   wrong: 2,     // no more players wrong than this in all
-  close: 8,     // or checks this close together (those made before the lab counted who was wrong)
+  lapse: 4,     // once enough it stays so (checks after it go where something looks wrong), until one finds this many wrong
+  close: 8,     // seconds, for checks made before the lab counted who was wrong: this close together instead
 };
 
 /**
@@ -30,6 +34,13 @@ export function checkOf(rec, frame, before, base = 0) {
   return {n, fixed: Math.min(frame.players.length, base + wrong)};
 }
 
+/** The longest stretch without a check that's still enough (s), for how long is played: up to the point's end, breaks for substitutions left out. */
+export function longest(rec) {
+  const start = rec.frames[0].time_s, end = Math.min(rec.point?.end_s ?? Infinity, rec.looks.at(-1).t);
+  const played = end - start - breaks(rec).reduce((sum, {from, to}) => sum + Math.max(0, Math.min(end, to) - from), 0);
+  return Math.min(ENOUGH.gap, Math.max(ENOUGH.least, ENOUGH.share * played));
+}
+
 /**
  * How far along the checks are: {count, gap: the longest stretch without one (s), stretches: [{from, to, long}],
  * last: {right, of} in the last check made (null: not known), recent: the same over the last ones, enough,
@@ -42,21 +53,33 @@ export function progress(whole) {
   const sum = list => list.reduce((s, f) => ({right: s.right + f.players.length - f.check.fixed, of: s.of + f.players.length}), {right: 0, of: 0});
   const wrong = list => { const {right, of} = sum(list); return of - right; };
   const recent = known.slice(-ENOUGH.last);
-  const gap = nextCheck(rec)?.gap ?? 0;
+  const gap = nextCheck(rec)?.gap ?? 0, limit = longest(rec);
   const holds = recent.length === ENOUGH.last && wrong(recent) <= ENOUGH.wrong;
-  const enough = checks.length > 0 && (gap <= ENOUGH.close || (gap <= ENOUGH.gap && holds));
+  const counted = known.length >= ENOUGH.last || known.length === checks.length;
+  const enough = checks.length > 0 && (counted ? (gap <= limit && holds) || held() : gap <= ENOUGH.close);
+
+  /** Whether it was enough after an earlier check, in the order they were made, and has stayed so. */
+  function held() {
+    let was = false;
+    for (let k = ENOUGH.last; k <= known.length; k++) {
+      if (was && known[k - 1].check.fixed < ENOUGH.lapse) continue;
+      const later = new Set(known.slice(k));
+      was = wrong(known.slice(k - ENOUGH.last, k)) <= ENOUGH.wrong && (nextCheck({...rec, frames: rec.frames.filter(f => !later.has(f))})?.gap ?? 0) <= limit;
+    }
+    return was;
+  }
 
   // the checks still to make for no long stretch, and for the last ones to come out right
   let far = 0;
   for (const frames = [...rec.frames]; far < 99; far++) {
     const next = nextCheck({...rec, frames});
-    if (!next || next.gap <= ENOUGH.gap) break;
+    if (!next || next.gap <= limit) break;
     frames.push({time_s: next.t, players: Array(7)});
     frames.sort((a, b) => a.time_s - b.time_s);
   }
   const proof = holds ? 0 : recent.length && wrong(recent.slice(-1)) <= ENOUGH.wrong ? ENOUGH.last - 1 : ENOUGH.last;
 
-  const stretches = betweenChecks(rec).map(({from, to}) => ({from, to, long: to - from > ENOUGH.gap}));
+  const stretches = betweenChecks(rec).map(({from, to}) => ({from, to, long: to - from > limit}));
   return {count: checks.length, gap, stretches, last: known.length ? sum(known.slice(-1)) : null,
     recent: known.length ? sum(recent) : null, enough, more: enough ? 0 : Math.max(1, far, proof)};
 }

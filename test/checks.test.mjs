@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkOf, doubled, progress, whileMarking} from '../lab/checks.js';
+import {checkOf, doubled, longest, progress, whileMarking} from '../lab/checks.js';
 
 const ids = ['1', '2', '3', '4', '5', '6', '7'];
 const all = ids.map((player_id, i) => ({player_id, u: i * 50, v: 10}));
@@ -36,6 +36,28 @@ test('enough once the last two came out right and no stretch is long', () => {
   const far = progress(rec([[36, 0], [48, 0]]));
   assert.equal(far.enough, false);
   assert.deepEqual(far.stretches.map(s => s.long), [true, false, false]);
+});
+
+test('how long a stretch may be goes by the time played, within limits', () => {
+  const of = (seconds, more) => longest({frames: [{time_s: 0, players: all}], looks: [{t: 0}, {t: seconds}], ...more});
+  assert.deepEqual([19, 60, 141].map(s => of(s)), [8, 12, 17]);
+  assert.equal(of(141, {point: {end_s: 60}}), 12);
+  assert.equal(of(90, {subs: [{t: 20, inT: 50, out: '1', in: '8'}]}), 12);   // a break for a substitution isn't played
+});
+
+test('a short point is not enough just because its checks are close together', () => {
+  const short = checks => ({...rec(checks), looks: looks.slice(0, 77)});   // 19 s
+  const two = progress(short([[11, 4], [5.5, 1]]));
+  assert.ok(two.gap <= 8.1);
+  assert.deepEqual([two.enough, two.more], [false, 1]);
+  assert.equal(progress(short([[11, 4], [5.5, 1], [15, 1]])).enough, true);
+});
+
+test('once enough it stays so while slips are put right, until a check finds most players wrong', () => {
+  const upTo = [[36, 5], [18, 1], [48, 0], [27, 1], [9, 1]];
+  assert.equal(progress(rec([...upTo, [40, 2], [22, 3], [31, 2]])).enough, true);
+  assert.equal(progress(rec([...upTo, [40, 2], [22, 5]])).enough, false);
+  assert.equal(progress(rec([...upTo, [40, 5], [22, 1], [31, 1]])).enough, true);
 });
 
 test('the last made count, not the last in the video', () => {

@@ -352,8 +352,13 @@ removes one that never happened. Kept in the recording (`subs`, `names`). When t
 or not all seven, the places left (P1, P2…) are named with **Add player…** too.
 
 When to stop (`lab/checks.js`): each check keeps how many players were shown wrong before it. It says **Enough**
-once no stretch is longer than 17 s and at most 2 players were wrong in the last two checks (or with checks 8 s
-apart); until then, at least how many more. Against answers the checks didn't use, on two points of one game:
+once no stretch is longer than a fifth of the point (at least 8 s, at most 17) and at most 2 players were wrong in
+the last two checks; until then, at least how many more. It stays so while more are made, as those go where
+something looks wrong, unless one finds four or more players wrong. (Checks from before wrong ones were counted go by time
+alone: 8 s apart.) Replayed on five recordings, in the order the checks were made: with a flat 17 s two short points
+stopped too early (58% right after 2 checks in 19 s, 68% after 5 in 58 s; now 86% after 7 and after 6), and three
+longer ones stop where they did (87-99%). A share of the length alone leaves long points too thin (28 s without a
+check in one of 141 s) and asks too much of short ones. Against answers the checks didn't use, on two points of one game:
 
 | checks | point of 94 s: right / wrong | point of 27 s: right / wrong |
 |---|---|---|
