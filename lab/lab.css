@@ -95,3 +95,11 @@ body.dropping::after { content: 'Drop the panorama, points export, stats or a re
 #check-bar.enough { accent-color: #57c78a; }
 #check-count { font-weight: 600; white-space: nowrap; }
 #check-count.enough { color: #57c78a; }
+/* over the picture while the paths are worked out; not for a moment too short to read */
+#working { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 14px 6px 12px; display: flex; gap: 8px;
+  align-items: center; border: 1px solid var(--accent); border-radius: 999px; background: rgba(15,18,22,0.9); color: var(--text); font-size: 13px;
+  pointer-events: none; animation: working-in 0.15s 0.15s backwards; }
+#working[hidden] { display: none; }
+#working::before { content: ''; width: 12px; height: 12px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: working-turn 0.8s linear infinite; }
+@keyframes working-in { from { opacity: 0; } }
+@keyframes working-turn { to { rotate: 360deg; } }

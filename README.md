@@ -303,6 +303,9 @@ right after 11 checks, and 18 → 6 more moments to fix; the other two points ha
 Marks are only drawn at first; the paths are worked out once for all of them, on **Everyone's right** or on moving to
 another look. Until then, whoever was shown on the person just marked as someone else has no tag, so
 Everyone's right can't fix them in the wrong place.
+That happens beside the page (`lab/solver_worker.js`), so it can be looked through meanwhile: **Working out the paths…**
+shows over the picture, the tags from before are faded, and a click on someone waits for the result. Where the browser
+can't, it's done in the page.
 
 Two players marked on one person are listed under the checks as worth a second look: often right, so it's only a
 note. Boxes tall enough for two are left out, orange means someone in our colour within 10 yd has no name, and ✓

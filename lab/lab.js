@@ -599,6 +599,7 @@ function resetTracked() {
   lab.learnedFrom = marksNow();
   lab.tracked = upToEnd(lab.teamed);
   lab.solver = null;
+  dropSolving();
 }
 
 /** The jerseys split into teams again, staying at the same look. */
@@ -623,44 +624,105 @@ function rerun() {
   if (!lab.teamed) return;
   lab.pending = null;
   if (lab.teamed.unread && lab.learnedFrom !== marksNow()) resetTracked();
+  dropSolving();
   lab.tracked.frames = upToEnd(lab.rec).frames;
   const correct = $('correct').checked, fill = $('fill').checked;
+  const shown = lab.resultOf === lab.rec.looks ? lab.result : null;
+  let fresh = null;
   try {
-    lab.result = replay(lab.tracked, lab.options, {correct, fill});
+    fresh = replay(lab.tracked, lab.options, {correct, fill});
     lab.base = Object.keys(lab.options).length ? replay(lab.tracked, {}, {correct, fill}) : null;
   } catch (error) {
-    lab.result = null;
     say('look-state', error.message);
   }
-  clearTimeout(lab.solving);
-  lab.solving = lab.result && $('solve').checked ? setTimeout(solveNow, 30) : null;   // the click shows first
+  lab.resultOf = lab.rec.looks;
+  if (fresh && $('solve').checked) {
+    lab.result = shown ?? fresh;   // what was there stays, faded, until the paths are worked out
+    startSolving(fresh);
+  } else lab.result = fresh;
   render();
 }
 
-/** The whole point worked out at once from the marks (solver.js), in place of the tracker's paths. */
-function solveNow() {
+// ---- the whole point worked out at once from the marks (solver.js), in place of the tracker's paths: beside the
+// page (solver_worker.js), so it can be looked through meanwhile; in the page itself where that can't be.
+
+/** Whatever is being worked out no longer counts: the marks changed. */
+function dropSolving() {
+  lab.job = (lab.job ?? 0) + 1;
   lab.solving = null;
+  lab.askNext = null;
+}
+
+function startSolving(fresh) {
+  const {job} = lab, {frames} = lab.tracked;
+  lab.solving = {job, fresh, frames: $('correct').checked ? frames : frames.slice(0, 1), all: frames};
+  solverWorker().then(worker => {
+    if (lab.job !== job) return;
+    if (!worker) return setTimeout(solveHere, 60, job);   // the note that it's working shows first
+    const {looks, ...rest} = lab.tracked;
+    const rec = lab.sent === lab.tracked ? null : {...rest, looks};
+    lab.sent = lab.tracked;
+    worker.postMessage({job, rec, frames: lab.solving.frames, all: frames});
+  });
+}
+
+const WORKER_FILES = ['solver_worker.js', 'solver.js', 'subs.js', 'looks.js', '../src/field_calibration.js', '../src/line_placement.js'];
+let workerStart = null;
+/** The worker, or null where there can't be one. */
+function solverWorker() {
+  return workerStart ??= (async () => {
+    if (typeof Worker !== 'function') return null;
+    // an import map doesn't reach into a worker: what it loads is asked for afresh, or an update could mix old files with new
+    await Promise.all(WORKER_FILES.map(name => fetch(new URL(name, import.meta.url), {cache: 'no-cache'}).catch(() => {})));
+    const worker = new Worker(new URL('solver_worker.js', import.meta.url), {type: 'module'});
+    worker.onmessage = ({data}) => answered(data);
+    worker.onerror = event => {
+      event.preventDefault?.();
+      console.warn('The paths are worked out in the page: no worker', event.message);
+      workerStart = Promise.resolve(null);
+      worker.terminate();
+      if (lab.solving) solveHere(lab.solving.job);
+    };
+    return worker;
+  })().catch(() => null);
+}
+
+function answered({job, error, score, placed, carried}) {
+  if (job !== lab.job) return;
+  if (score) {
+    if (lab.result) lab.result.whole = score;
+    return renderScore();
+  }
+  const {fresh, frames} = lab.solving;
+  const ask = lab.askNext;
+  lab.solving = lab.askNext = null;
+  lab.result = error ? fresh : solved(lab.tracked, fresh, {solve: () => ({placed, carried})}, frames);
+  render();
+  if (error) say('look-state', `The whole-point tracking failed: ${error}`);
+  if (ask) askWho(...ask);   // clicked meanwhile
+}
+
+function solveHere(job) {
+  if (job !== lab.job || !lab.solving) return;
+  const {frames, all} = lab.solving;
   try {
     lab.solver ??= createSolver(lab.tracked);
-    const frames = $('correct').checked ? lab.tracked.frames : lab.tracked.frames.slice(0, 1);
-    lab.result = solved(lab.tracked, lab.result, lab.solver, frames);
-    scoreHidden(lab.result, lab.solver.hidden(lab.tracked.frames));
+    answered({job, ...lab.solver.solve(frames)});
+    scoreHidden(job, lab.solver.hidden(all));
   } catch (error) {
-    say('look-state', `The whole-point tracking failed: ${error.message}`);
-    return;
+    if (lab.solving) answered({job, error: error.message});
   }
-  render();
 }
 
 /** Scores the solver a mark at a time between other work, until the marks or settings change. */
-function scoreHidden(result, scores) {
-  if (lab.result !== result || lab.pending != null) return;
+function scoreHidden(job, scores) {
+  if (job !== lab.job || lab.pending != null) return;
   const until = performance.now() + 40;
   let score;
   do score = scores.next(); while (!score.done && performance.now() < until);
-  if (!score.done) result.whole = score.value;
-  renderScore();
-  if (!score.done) setTimeout(scoreHidden, 60, result, scores);
+  if (score.done) return;
+  answered({job, score: score.value});
+  setTimeout(scoreHidden, 60, job, scores);
 }
 
 $('solve').addEventListener('change', rerun);
@@ -740,7 +802,7 @@ $('auto-zoom').addEventListener('change', () => { lab.framed = $('auto-zoom').ch
 const look = () => lab.teamed?.looks[lab.index] ?? null;
 const resultAt = t => {
   const entry = lab.result?.looks.find(e => Math.abs(e.t - t) < 1e-6) ?? null;
-  if (!entry || lab.pending !== t) return entry;
+  if (!entry || (lab.pending !== t && !lab.solving)) return entry;
   const people = lab.teamed.looks.find(l => l.t === t).people;
   const on = p => { const i = people.findIndex(q => Math.hypot(q.u - p.u, q.v - p.v) < 0.1); return i < 0 ? null : i; };
   const frame = lab.rec.frames.find(f => Math.abs(f.time_s - t) < 1e-6);
@@ -797,7 +859,9 @@ function drawOverlay(ctx, stage) {
     const p = F.fieldToPixel(lab.rec.fit, spot);
     if (p) tags.push({at: stage.toScreen(p.u, p.v - 40), parts: [{text: shortOf(id) + (spot.held ? '' : '?'), color: colorOf(id)}], hollow: !spot.held});
   }
+  ctx.globalAlpha = lab.solving ? 0.4 : 1;   // from before the last marks
   drawTags(ctx, tags);
+  ctx.globalAlpha = 1;
   // marks: who was marked, in a green ring at their feet; those marked on one spot side by side
   const marked = lab.rec.frames.find(frame => Math.abs(frame.time_s - here.t) < 1e-6);
   drawRings(ctx, lab.rec.players.flatMap(id => (marked?.players ?? []).filter(p => p.player_id === id))
@@ -876,7 +940,7 @@ function drawRings(ctx, rings) {
 /** loose: on that very spot, whoever's box it's in. */
 function mark(u, v, id = lab.selected, loose = false) {
   const here = look();
-  if (!here || id == null) return;
+  if (!here || id == null || lab.solving) return;
   const person = loose ? null : P.personAt(here.people, u, v);
   const spot = person ? {u: person.u, v: person.v} : {u: r2(u), v: r2(v), loose: true};
   let frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
@@ -915,6 +979,7 @@ function askWho(u, v, x, y, loose = false) {
   if (!here || !lab.rec) return;
   if (isAfter(lab.rec, here.t)) return say('check-state', 'This is after the point\'s end: nobody is tracked here.');
   if (lab.playing) togglePlay();
+  if (lab.solving) return void (lab.askNext = [u, v, x, y, loose]);   // as soon as it's known who's where
   const people = here.people;
   const boxed = P.personAt(people, u, v), person = loose ? null : boxed;
   const index = person ? people.indexOf(person) : -1;
@@ -1009,6 +1074,7 @@ document.addEventListener('pointerdown', event => {
 }, true);
 
 function unmark(id) {
+  if (lab.solving) return;
   const here = look();
   const frame = here && lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   if (!frame) return;
@@ -1024,6 +1090,7 @@ function unmark(id) {
 
 function goTo(index) {
   closeWho();
+  lab.askNext = null;
   if (!lab.teamed) return;
   const was = lab.index;
   lab.index = Math.max(0, Math.min(lab.teamed.looks.length - 1, index));
@@ -1434,6 +1501,7 @@ $('copy').addEventListener('click', async () => {
 
 function render() {
   updateButtons();
+  $('working').hidden = !lab.solving;
   if (!lab.teamed) return;
   const here = look();
   const entry = resultAt(here.t);

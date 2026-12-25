@@ -39,3 +39,15 @@ test('the lab is stamped too: every file it loads carries the version', () => {
   }
   assert.equal(stamp(stamped, '8', ['a.js'], labBlock), stamp(page, '8', ['a.js'], labBlock));
 });
+
+test('the lab asks afresh for every file its worker loads, as the import map does not reach into it', () => {
+  const lab = new URL('../lab/', import.meta.url), needed = new Set();
+  const visit = url => {
+    if (needed.has(url.href)) return;
+    needed.add(url.href);
+    for (const [, from] of readFileSync(url, 'utf8').matchAll(/^import [^;]*? from '(.+?)';/gm)) visit(new URL(from, url));
+  };
+  visit(new URL('solver_worker.js', lab));
+  const [, list] = readFileSync(new URL('lab.js', lab), 'utf8').match(/const WORKER_FILES = \[(.*?)\];/);
+  assert.deepEqual(list.split(', ').map(name => new URL(name.slice(1, -1), lab).href).sort(), [...needed].sort());
+});

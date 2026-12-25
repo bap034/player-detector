@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../src/field_calibration.js';
 import {behind, betweenChecks, createSolver, nextCheck, solved, strolling, watching} from '../lab/solver.js';
+import {solving} from '../lab/solver_worker.js';
 import {learnLooks, lookOf, covered, hasLooks, PATCH} from '../lab/looks.js';
 import {replay, KIND} from '../lab/replay.js';
 import {playing, subOff, subOn} from '../lab/subs.js';
@@ -322,4 +323,22 @@ test('while down, a low box where they lie is theirs; one mark says nothing abou
   assert.ok(carried[16].get('1').held);
   const once = createSolver(rec).solve([rec.frames[0], loose(9), rec.frames[1]]);
   assert.deepEqual(once.carried.map((m, l) => (m.get('1')?.held ? l : null)).filter(l => l != null), [9]);
+});
+
+test('worked out beside the page: the same paths, then the score; dropped when newer marks come', async () => {
+  const {rec, loose} = downed();
+  const frames = [rec.frames[0], loose(9), loose(23), rec.frames[1]], got = [];
+  const work = solving(answer => got.push(answer));
+  await work({job: 1, rec, frames, all: frames});
+  const {placed, carried} = createSolver(rec).solve(frames);
+  assert.deepEqual(got[0], {job: 1, placed, carried});
+  assert.equal(got.at(-1).score.done, 2 / 2);
+  got.length = 0;
+  // two at once: only the later is answered, with the recording it has
+  await Promise.all([work({job: 2, frames, all: frames}), work({job: 3, frames: rec.frames, all: rec.frames})]);
+  assert.deepEqual([...new Set(got.map(answer => answer.job))], [3]);
+  assert.deepEqual(got[0].placed, createSolver(rec).solve(rec.frames).placed);
+  got.length = 0;
+  await solving(answer => got.push(answer))({job: 4, frames, all: frames});
+  assert.ok(got[0].error);
 });
