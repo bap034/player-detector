@@ -49,6 +49,7 @@ export const SOLVER = {
   broken: 30,       // a mark that can't be reached from the one before, when choosing which of the two it's on
   looks: 0.15,      // weight of what a player looks like (see looks.js)
   looksMax: 6,
+  looksFor: 6,      // seconds either side of their marks that it's learned from (see looksFrom)
 };
 
 /**
@@ -382,13 +383,22 @@ function bargain(g, o, pins, looks, first, last) {
   return new Map([...paths].map(([id, set]) => [id, [...set].sort((a, b) => g.people[a].l - g.people[b].l || a - b)]));
 }
 
-/** What each player looks like, learned from the paths so far: Map id → each person's cost, or null. */
-function looksFrom(g, o, paths) {
+/**
+ * What each player looks like, learned from the paths so far: Map id → each person's cost, or null. Only from where
+ * the paths are near the player's own marks (pins): further off they may be on someone else, whose look would then
+ * be learned as theirs and keep them there.
+ */
+function looksFrom(g, o, paths, pins) {
   const uses = new Map();
   for (const path of paths.values()) for (const n of path) uses.set(n, (uses.get(n) ?? 0) + 1);
   const examples = [];
   for (const [id, path] of paths) {
-    for (const n of path) if (uses.get(n) === 1 && !g.people[n].two && g.people[n].p.team !== 'them') examples.push({id, person: g.people[n].p});
+    const marks = pins.get(id).map(n => g.people[n].t);
+    for (const n of path) {
+      const {t, two, p} = g.people[n];
+      if (uses.get(n) !== 1 || two || p.team === 'them') continue;
+      if (marks.some(mark => Math.abs(mark - t) <= o.looksFor)) examples.push({id, person: p});
+    }
   }
   const costs = learnLooks(examples, [...paths.keys()]);
   if (!costs) return null;
@@ -536,7 +546,7 @@ export function createSolver(rec, options = {}) {
       takeIn(frames);
       const pins = settle(g, o, withLying(pinsFrom(frames)), last);
       let paths = bargain(g, o, pins, knownColour(g, o, pins, null), 0, last);
-      looks = o.looks ? looksFrom(g, o, paths) : null;
+      looks = o.looks ? looksFrom(g, o, paths, pins) : null;
       if (looks) paths = bargain(g, o, pins, knownColour(g, o, pins, looks), 0, last);
       const placed = rec.looks.map(() => new Map()), carried = rec.looks.map(() => new Map());
       const uses = new Map();

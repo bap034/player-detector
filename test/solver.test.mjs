@@ -129,6 +129,19 @@ test('players who look different are told apart, whichever half of the panorama 
   assert.equal(learnLooks(examples.slice(0, 20), ['A', 'B']), null);
 });
 
+test('looks are learned near the marks only, not from where the paths may be on someone else', () => {
+  // they meet at 8 s and at 32 s and both turn back: by their movement alone they'd have changed places in between
+  const off = t => 3 * Math.min(Math.abs(t - 8), Math.abs(t - 32));
+  const a = t => ({x: 49.8 - off(t), y: 18}), b = t => ({x: 50.2 + off(t), y: 18.1});
+  const c = t => ({x: 30 + t, y: 5}), d = t => ({x: 70 - t, y: 33}), all = ['A', 'B', 'C', 'D'];
+  const rec = point([['A', 'us', a], ['B', 'us', b], ['C', 'us', c], ['D', 'us', d]], 161, [[0, all], [160, all]]);
+  const looks = [40, 70, 55, 85].map(shade => Array.from({length: 48}, (_, k) => shade + k % 5));
+  rec.looks.forEach((look, l) => look.people.forEach((p, i) => { p.look = looks[i].map((v, k) => v + ((l * 7 + k * 3) % 11) - 5); }));
+  const share = o => { const {placed} = createSolver(rec, o).solve(rec.frames); return right(rec, placed, 'A', a) / 161; };
+  assert.ok(share({looksFor: Infinity}) < 0.6, 'learned from the whole path, the swap teaches itself');
+  assert.ok(share({}) > 0.95);
+});
+
 test('overlapped people get no look, and recordings say whether they have any', () => {
   const box = (x, y) => ({box: {x, y, w: 16, h: 40}});
   const people = [box(0, 0), box(10, 5), box(100, 0)];

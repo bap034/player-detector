@@ -282,6 +282,17 @@ from the paths (`lab/looks.js`: 16 average colours per person, kept in the recor
 it out again with that as a hint. Tags with ? are where it and the look-by-look tracker disagree; `a` and `d`
 step through those.
 
+It learns a player's look only within 6 seconds of their marks (`looksFor`): further off the path may be on someone
+else, whose look it would then learn as theirs. Wrong players to put right over the first 10 checks, six recorded
+points replayed, by seconds learned from either side of a mark:
+
+| whole point (before) | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 10 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 107 | 104 | 90 | 79 | 73 | 87 | 75 | 78 | 76 | 87 | 85 |
+
+4 to 8 are as good as each other. Tried and left out, as they saved no more on top of this: finer colours from both
+videos with a general picture description, looks learned in earlier points, and reading shirt numbers.
+
 The quickest way to a good result is a few checks: **Next check** (`c`) goes to the middle of the longest
 stretch without one; put anyone wrong right, then **Everyone's right** (`e`) marks the rest where they're shown.
 On the first marked point, simulated from its answers (right/wrong, share of player-looks), with the new
