@@ -57,7 +57,7 @@ body:has(.lab) { height: auto; min-height: 100%; }
   .lab-layout { grid-template-columns: minmax(0, 1fr); }
   .lab-view .field-stage { height: 56vh; }
 }
-body.dropping::after { content: 'Drop the panorama, points export, stats or a recording'; position: fixed; inset: 12px;
+body.dropping::after { content: 'Drop the panorama, points export, stats or recordings'; position: fixed; inset: 12px;
   display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 12px; background: rgba(15,18,22,0.85);
   color: var(--text); font-size: 18px; pointer-events: none; z-index: 10; }
 .lab-warning { border: 1px solid #f0a050; color: #f0c090; background: #2a2116; border-radius: 6px; padding: 8px 12px; }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canSkipGrass, createHalfSplit, hasShirts, learnShirts, shirtLab} from '../lab/jerseys.js';
+import {canSkipGrass, createHalfSplit, hasShirts, learnShirts, learnStrangers, shirtLab} from '../lab/jerseys.js';
 import {withTeams} from '../lab/replay.js';
 
 const US = '#f4f4f4', THEM = '#112454', size = {length: 110, width: 40, endzone: 20};
@@ -87,4 +87,20 @@ test('shirts are not learned from too few marks, or from a start the lab picked'
   few.frames[0].players = few.frames[0].players.slice(0, 2);
   assert.equal(learnShirts(few), null);
   assert.equal(withTeams(few).unread, true);
+});
+
+test('strangers in our colour are known by their shirts from a look with the whole line marked', () => {
+  const RED = [15, 10, 7], ORANGE = [20, 17, 24], WHITE = [40, 1, -4];
+  const at = (i, shirt, team, more) => ({x: 10 + 6 * i, y: 20, u: 50 * i, v: 100, lens: 0, shirt, team, box: {score: 0.9}, ...more});
+  const people = [...Array.from({length: 7}, (_, i) => at(i, RED.map(v => v + i % 3), 'us')),
+    ...Array.from({length: 7}, (_, i) => at(i + 7, WHITE.map(v => v + i % 3), 'them')), at(2, ORANGE, 'us', {u: 900, y: 39})];
+  const players = Array.from({length: 7}, (_, i) => ({player_id: `id-${i}`, u: 50 * i, v: 100}));
+  const frame = {time_s: 0, players}, rec = {size, players: players.map(p => p.player_id), frames: [frame], looks: [{t: 0, people}]};
+  const strange = learnStrangers(rec, [frame]);
+  assert.ok(strange([21, 16, 22]) > 0.6, 'orange');
+  assert.ok(strange([17, 11, 8]) < 0.1, 'red');
+  // nothing is learned with someone of ours unmarked (they'd be the stranger), from a start the lab picked, or with nobody left over
+  assert.equal(learnStrangers(rec, [{...frame, players: players.slice(0, 6)}]), null);
+  assert.equal(learnStrangers({...rec, picked: true}, [frame]), null);
+  assert.equal(learnStrangers({...rec, looks: [{t: 0, people: people.slice(0, 14)}]}, [frame]), null);
 });

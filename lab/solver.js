@@ -7,6 +7,7 @@ import {breaks, offAfter, playing} from './subs.js';
 import * as F from '../src/field_calibration.js';
 import {PERSON_YARDS} from '../src/line_placement.js';
 import {learnLooks} from './looks.js';
+import {learnStrangers} from './jerseys.js';
 
 // What makes a path cheap or dear. Found on one marked point, each half tuned and checked on the other.
 export const SOLVER = {
@@ -20,6 +21,7 @@ export const SOLVER = {
   colourEdge: 0.03, // how gradually that comes in, either side of the line between the teams
   unknown: 0.6,     // someone whose colour can't be read
   other: 2.5,       // someone in neither colour
+  stranger: 2.5,    // someone in a shirt like those of others in our colour when everyone of ours was marked (see learnStrangers)
   faint: 1,         // someone the finder wasn't sure of
   sure: 0.3,
   least: 0.1,
@@ -219,10 +221,21 @@ function buildGraph(rec, o, spots = []) {
   const watchers = o.watcher && size ? watching(rec, o) : null;
   const strollers = o.watcher && o.strollFor && size ? strolling(rec, o) : null;
   const idle = Float64Array.from(people, ({l, index}) => (watchers?.[l].has(index) || strollers?.[l].has(index) ? o.watcher : 0));
-  const own = Float64Array.from(people, ({p, back, wait}, n) => (wait ? o.wait : 0) + tint[n] + idle[n] + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
+  const rest = Float64Array.from(people, ({p, back, wait}, n) => (wait ? o.wait : 0) + idle[n] + (back ? o.back : 0) + ((p.box?.score ?? 1) < o.sure ? o.faint : 0));
+  const own = rest.map((cost, n) => cost + tint[n]);
   const mine = people.flatMap(({only}, n) => (only == null ? [] : [n]));
-  return {people, byLook, idOf, backOf, held, mine, into, from, to, at, turn, skipped, run, tint, idle, own,
+  return {people, byLook, idOf, backOf, held, mine, into, from, to, at, turn, skipped, run, read: tint, tint, idle, rest, own,
     cost: new Float64Array(from.length), via: new Int32Array(from.length)};
+}
+
+/** What the marks say of the shirts of strangers, on top of the teams they read as. Not of a box with two in it. */
+function knowStrangers(g, o, rec, frames) {
+  const strange = o.stranger ? learnStrangers(rec, frames) : null;
+  g.tint = strange ? g.read.map((cost, n) => {
+    const {p, two} = g.people[n];
+    return two || !p.shirt ? cost : Math.max(cost, o.stranger * strange(p.shirt));
+  }) : g.read;
+  g.own = g.rest.map((cost, n) => cost + g.tint[n]);
 }
 
 function colourCost(p, o) {
@@ -495,15 +508,17 @@ export function createSolver(rec, options = {}) {
     return first < 0 ? last : first - 1;
   };
   g.lastOn = lastOn;
-  /** The marks' spots without a box taken in: the graph is built again only when those change. */
+  /** The marks taken in: spots without a box (the graph is built again only when those change) and strangers' shirts. */
   const takeIn = frames => {
     const found = lying(rec, frames, lookAt, lastOn, o), now = JSON.stringify(found);
-    if (now === spots) return;
-    spots = now;
-    lies = found;
-    g = buildGraph(rec, o, found.filter(spot => spot.index == null || spot.out));
-    g.lastOn = lastOn;
-    looks = null;
+    if (now !== spots) {
+      spots = now;
+      lies = found;
+      g = buildGraph(rec, o, found.filter(spot => spot.index == null || spot.out));
+      g.lastOn = lastOn;
+      looks = null;
+    }
+    knowStrangers(g, o, rec, frames);
   };
   /** Who each mark is on: the nearest person found, within 1.5 yd; or the spot itself, for one without a box. */
   const pinOf = (frame, player) => {

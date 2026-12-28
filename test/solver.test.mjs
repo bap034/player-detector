@@ -142,6 +142,18 @@ test('looks are learned near the marks only, not from where the paths may be on 
   assert.ok(share({}) > 0.95);
 });
 
+test('an observer whose shirt reads as ours is not followed, once a look with the whole line marked shows them', () => {
+  // A turns back as they meet; the observer strolls on along the line A was on
+  const a = t => ({x: t < 5 ? 40 + 3 * t : 55 - 3 * (t - 5), y: 18}), o = t => ({x: 40.3 + 3 * t, y: t < 5 ? 24 - 1.2 * t : 18});
+  const others = Array.from({length: 6}, (_, i) => [`O${i}`, 'us', () => ({x: 5 + 15 * i, y: 35})]);
+  const rec = point([['A', 'us', a], ...others, ['observer', 'us', o]], 41, [[0, ['A', ...others.map(p => p[0])]]]);
+  rec.players = rec.players.filter(id => id !== 'observer');
+  rec.looks.forEach(look => look.people.forEach((p, i) => { p.shirt = i === 7 ? [20, 17, 24] : [15, 10, 7]; }));
+  const share = options => right(rec, createSolver(rec, options).solve(rec.frames).placed, 'A', a) / 41;
+  assert.ok(share({stranger: 0}) < 0.7);
+  assert.ok(share({}) > 0.95);
+});
+
 test('overlapped people get no look, and recordings say whether they have any', () => {
   const box = (x, y) => ({box: {x, y, w: 16, h: 40}});
   const people = [box(0, 0), box(10, 5), box(100, 0)];

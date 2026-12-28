@@ -337,6 +337,12 @@ the same, wherever they came from. On that game's second point: 75 → 90% right
 the other points unchanged, and none of our players was taken for one at any look. Tried and left out: learning from marks always
 (better on one point, worse on another), and being stricter about how far past the lines a player can be.
 
+Observers in orange read as a red team, and a player lost near one was often taken up on them. So the lab learns
+strangers' shirts from the marks as well (`learnStrangers` in `lab/jerseys.js`): at a look with the whole line marked,
+anyone else in our colour is not ours, and people in shirts like theirs cost more to follow (`stranger`). No colour is
+built in, so it works for others too. Wrong players to put right over 10 checks, six recorded points, replayed three
+times with the checks at slightly different moments: 197 → 171, and 92.8 → 93.7% right meanwhile.
+
 A mark is believed over the jersey: whatever colour the person marked was read as costs that player nothing for up
 to 20 s either side, for as long as they stand within a yard of the mark (once they move off, the jersey counts
 again: followed further, it was often on somebody else), and a path carries on through a mark at the speed it
@@ -344,6 +350,24 @@ came in with. Before this, a teammate standing still but misread as an opponent 
 to them between any two marks. On a second take of the third point, scored on the user's later marks: 74 → 99% right
 after 11 checks, and 16 → 1 more moments to fix; the other recordings stay within about a point. Tried and left
 out: counting a jersey less when the person hasn't moved.
+
+**Earlier points** (lab only; `lab/earlier.js`, worked out beside the page by `lab/earlier_worker.js`): points of the same
+game you've checked say how the next one starts. Open their recordings with **Earlier points…**, or drop several at
+once: the last point is the one to check, those before it are learned from. A point you check is learned from too when
+you go on to another, without opening anything. It takes the same field and team colours, and three looks with the
+whole line marked. Two things come of it, for a point nobody has marked yet:
+
+- **your seven**: the ones at one end whose shirts read most like yours did, whatever colour was picked for the team;
+- **names**: with the stats open, those of the line seen before are told apart by their looks over the first 2.5 s, and
+  given a name only when no other way to share out the names comes close. The others are tagged **?**: click them and
+  pick who it is. With fewer than three of the line seen before it names nobody.
+
+Tried on eight recorded points in two games, each going by those before it: all seven found on the six points that
+weren't a game's first (the colours picked found them on one), and 10 names given, all right, of 21 on the three points
+with at least two players seen before. The settings were chosen on these same points. With only 3 to 5 checks in
+the earlier points about 19 in 20 names were right; with checks confirmed without looking, half were wrong. Another
+game's looks don't carry over (light, camera, clothes): half right, so they aren't used. None of it is stored: earlier
+points are kept while the page is open.
 
 **The picture** (`lab/joined.js`, `lab/joined_stage.js`): Veo's panorama stacks its two lenses; the lab shows them as
 one picture, joined by the graphics chip (WebGL 2) as each frame is shown, with nothing processed ahead or saved.

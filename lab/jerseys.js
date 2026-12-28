@@ -8,7 +8,7 @@
 // - a jersey is remembered from look to look only for someone standing alone: in a crowd the memory passes to
 //   whoever is next to them.
 import {hexToRgb, medianLab, rgbToLab, splitTeams} from '../src/line_placement.js';
-import {emptySpots} from './subs.js';
+import {emptySpots, playing} from './subs.js';
 
 const YELLOWISH = 4;    // Lab b from here up: grass, skin (dark blue, white, grey and black jerseys are below)
 const AROUND = 0.05;   // either side of half, where the line between the teams is looked for
@@ -116,6 +116,35 @@ export function learnShirts(rec, {line = 6, fewest = 5, ridge = 15, sure = 0.3} 
     (ours.reduce((sum, x) => sum + (x[i] - a[i]) * (x[j] - a[j]), 0) + theirs.reduce((sum, x) => sum + (x[i] - b[i]) * (x[j] - b[j]), 0)) / of));
   const weights = solve3(spread, a.map((value, i) => value - b[i]));
   return shirt => weights.reduce((sum, w, i) => sum + w * (shirt[i] - (a[i] + b[i]) / 2), 0);
+}
+
+/**
+ * Whose shirt is neither team's though it reads as ours, learned from the marks: with the whole line marked at a look,
+ * anyone else there in our colour is an observer (orange reads as red), a sub or a misread opponent. Shirts near
+ * theirs are strangers', shirts near those of the players marked are ours. frames: the marks; people need their
+ * team (withTeams). Returns a shirt's reading (Lab) → how surely it's a stranger's, 0–1, or null with none seen.
+ */
+export function learnStrangers(rec, frames, {line = 6, fewest = 5, near = 6, doubt = 0.15, edge = 1.5, sure = 0.3} = {}) {
+  const ours = [], strangers = [], {size} = rec;
+  if (!size) return null;
+  for (const frame of frames) {
+    if (frame.players.length < Math.max(line, playing(rec, frame.time_s).length) || emptySpots(rec, frame.time_s).length) continue;
+    if (rec.picked && frame.time_s === rec.frames[0]?.time_s) continue;   // a start the lab picked, not marked by hand
+    const look = rec.looks.find(l => Math.abs(l.t - frame.time_s) <= 0.13);
+    if (!look) continue;
+    const marked = frame.players.map(m => look.people.find(p => Math.hypot(p.u - m.u, p.v - m.v) < 0.6)).filter(Boolean);
+    for (const p of look.people) {
+      if (!p.shirt || (p.box?.score ?? 1) < sure) continue;
+      if (marked.includes(p)) ours.push(p.shirt);
+      else if (p.team !== 'them' && p.x > -edge && p.x < size.length + edge && p.y > -edge && p.y < size.width + edge &&
+        !marked.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 1)) strangers.push(p.shirt);   // that close it's a second box of theirs
+    }
+  }
+  if (ours.length < fewest || !strangers.length) return null;
+  // lightness counts half: it changes with the light, the tint hardly does
+  const like = (shirt, list) => list.reduce((sum, x) =>
+    sum + Math.exp(-(((shirt[0] - x[0]) / 2) ** 2 + (shirt[1] - x[1]) ** 2 + (shirt[2] - x[2]) ** 2) / (2 * near * near)), 0);
+  return shirt => { const s = like(shirt, strangers); return s / (s + like(shirt, ours) + doubt); };
 }
 
 /** x where m·x = y, for a 3 × 3 m (Cramer's rule). */

@@ -19,19 +19,20 @@ export const KIND = 'player-detector tracking recording';
  * jerseys: 'new' (see jerseys.js; a recording without those readings gets the old way) or 'old', as the site does.
  * learn: 'auto' goes by the shirts of those marked instead (learnShirts) when over a third of the people on the
  * field read as neither colour picked; 'always' or 'never'. The result's unread: that's so, so it changes with the
- * marks; learned: there were marks enough to.
+ * marks; learned: there were marks enough to, or shirts (a reading and its half → log odds, from other points of the game, see
+ * earlier.js) says it until there are: 'marks' or 'earlier'.
  */
-export function withTeams(rec, {jerseys = 'new', learn = 'auto', scale = 0.03, unsure = 0.4} = {}) {
+export function withTeams(rec, {jerseys = 'new', learn = 'auto', scale = 0.03, unsure = 0.4, shirts = null} = {}) {
   const picked = byPickedColours(rec, jerseys);
   const unread = learn !== 'never' && jerseys === 'new' && hasShirts(rec) && (learn === 'always' || neither(picked) > 1 / 3);
-  const learned = unread ? learnShirts(rec) : null;
+  const marked = unread ? learnShirts(rec) : null, learned = marked ?? (unread ? shirts : null);
   if (learned) {
     const looks = rec.looks.map(look => ({...look, people: look.people.map(p => {
       if (!p.shirt) return {...p, team: null, lean: null};
-      const odds = learned(p.shirt);
+      const odds = learned(p.shirt, p.lens);
       return {...p, team: Math.abs(odds) < unsure ? null : odds > 0 ? 'us' : 'them', lean: odds * scale};
     })}));
-    return {...rec, looks, unread, learned: true};
+    return {...rec, looks, unread, learned: marked ? 'marks' : 'earlier'};
   }
   return unread ? {...picked, unread} : picked;
 }

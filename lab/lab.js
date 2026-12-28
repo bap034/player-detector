@@ -15,7 +15,8 @@ import {endAt, endOf, isAfter, pointOf, upToEnd, withEnd} from './point_end.js';
 import {checkOf, doubled, progress, whileMarking} from './checks.js';
 import {createSolver, nextCheck, solved} from './solver.js';
 import {breaks, changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, playing, subOff, subOn, removeOff, removeOn} from './subs.js';
-import {KIND, replay, withTeams, autoStart, switchTeam} from './replay.js';
+import {KIND, ON_FIELD, replay, withTeams, autoStart, switchTeam} from './replay.js';
+import {isChecked, lessonFrom, sameGame, shirtsFrom, suggestStart} from './earlier.js';
 
 const $ = id => document.getElementById(id);
 $('not-running').hidden = true;   // shown by the page itself until this code runs
@@ -28,6 +29,7 @@ const lab = {
   doc: null, panorama: null, stage: null, games: [], names: new Map(),
   pointsData: null, pointsHandle: null, rec: null, teamed: null, tracked: null, result: null, base: null, options: {},
   index: 0, selected: null, recording: null, rereading: null, solver: null, solving: null, playing: null, recHandle: null,
+  earlier: [],   // points to learn from, {rec, name, lesson: null until it's worked out, failed}
 };
 
 // ---- files: opened with the buttons or dropped on the page, each told apart by what's in it. Where the
@@ -76,7 +78,7 @@ function videoSize(file) {
 }
 
 /** Opens files ([{file, handle}]), whatever their kinds, in the order they depend on each other. */
-async function openFiles(list) {
+async function openFiles(list, as = null) {
   const known = [];
   problems = [];
   for (const entry of list) {
@@ -86,7 +88,14 @@ async function openFiles(list) {
       problems.push(`couldn't open ${entry.file.name}: ${error.message}`);
     }
   }
-  known.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  known.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || startOf(a.data) - startOf(b.data));
+  // several recordings: the last point is the one to check, those before it are to learn from
+  const recordings = known.filter(entry => entry.kind === 'recording');
+  const toLearn = as === 'earlier' ? recordings : recordings.slice(0, -1);
+  for (const entry of toLearn) {
+    known.splice(known.indexOf(entry), 1);
+    if (!learnFrom(entry.data, entry.file.name)) problems.push(`${entry.file.name}: too few checks to learn from (it needs the whole line marked by name at 3 looks)`);
+  }
   for (const entry of known) {
     try {
       LOAD[entry.kind](entry.file, entry.data, entry.handle);
@@ -99,6 +108,8 @@ async function openFiles(list) {
   showOpened();
   updateButtons();
 }
+
+const startOf = rec => rec?.point?.start_s ?? rec?.looks?.[0]?.t ?? 0;
 
 const LOAD = {
   points(file, data, handle) {
@@ -127,6 +138,7 @@ const LOAD = {
     // a start the lab picked itself, with no marks yet: pick it again, in case the picking has improved
     const auto = data.picked !== false && data.frames?.length === 1 && data.players?.every(id => /^[PT]\d+$/.test(id));
     if (auto) Object.assign(data, autoStart(data, data.following === 'them' ? 'T' : 'P'));
+    keepToLearn();
     lab.rec = data;
     lab.recHandle = handle ?? null;
     prepare();
@@ -146,6 +158,7 @@ function showOpened() {
     have.title = opened[kind] ?? 'not open yet';
     have.parentElement.querySelector(`#${kind}-file`).closest('label').title = opened[kind] ? `Open: ${opened[kind]}` : '';
   }
+  showEarlier();
   const line = ORDER.filter(kind => opened[kind]).map(kind => `${kind[0].toUpperCase() + kind.slice(1)}: ${opened[kind]}`).join(' · ');
   say('files-state', [line, ...problems].filter(Boolean).map(text => text[0].toUpperCase() + text.slice(1)).join('. '));
   showReopen();
@@ -176,6 +189,11 @@ for (const kind of ORDER) {
     }
   });
 }
+
+$('earlier-file').addEventListener('change', () => {
+  openFiles([...$('earlier-file').files].map(file => ({file, handle: null})), 'earlier');
+  $('earlier-file').value = '';   // so the same ones can be opened again
+});
 
 // dropping files anywhere on the page
 document.addEventListener('dragover', event => {
@@ -352,6 +370,7 @@ async function record() {
   $('record').textContent = 'Record the point';
   if (!looks.length) return updateButtons();
   lab.recHandle = null;
+  keepToLearn();
   lab.rec = {
     kind: KIND, version: 1, title: $('point').selectedOptions[0]?.textContent ?? '', fit, size, colors,
     point: {start_s: point.start_s, end_s: Number.isFinite(pointEnd(point)) ? pointEnd(point) : null},
@@ -586,9 +605,123 @@ function prepare() {
   lab.selected = lab.rec.players.find(id => !started.has(id)) ?? lab.rec.players[0] ?? null;
   openStage();
   rerun();
+  findLine();
 }
 
-const splitNow = () => withTeams(lab.rec, {jerseys: $('new-jerseys').checked ? 'new' : 'old'});
+const splitNow = () => withTeams(lab.rec, {jerseys: $('new-jerseys').checked ? 'new' : 'old', shirts: shirtsFrom(lessonsNow())});
+
+// ---- earlier points of the game (earlier.js): once checked, they say which seven are ours at the start of the next
+// point, and who some of them are. Kept while the page is open, never stored.
+
+/** Learns from a checked recording (in place of what was learned from that point before). Whether there's enough in it. */
+function learnFrom(rec, name) {
+  if (!isChecked(rec) || !hasShirts(rec) || !hasLooks(rec)) return false;
+  const entry = {rec, name, lesson: null};
+  lab.earlier = lab.earlier.filter(other => startOf(other.rec) !== startOf(rec) || !sameGame(other.rec, rec)).concat(entry);
+  askEarlier({learn: rec}).then(lesson => { entry.lesson = lesson; }, error => { entry.failed = error.message; }).then(() => {
+    showEarlier();
+    if (lab.earlier.includes(entry)) findLine();
+  });
+  showEarlier();
+  return true;
+}
+
+/** The point on screen makes way for another: what was marked in it helps there. */
+function keepToLearn() {
+  if (lab.rec) learnFrom(lab.rec, lab.rec.title);
+}
+
+const earlierNow = () => (lab.rec ? lab.earlier.filter(({rec}) => startOf(rec) !== startOf(lab.rec) && sameGame(rec, lab.rec)) : []);
+const lessonsNow = () => earlierNow().map(entry => entry.lesson).filter(Boolean);
+
+function showEarlier() {
+  const all = lab.earlier, have = $('have-earlier');
+  have.textContent = all.length ? '✓' : '·';
+  have.classList.toggle('missing', !all.length);
+  const waiting = all.filter(entry => !entry.lesson && !entry.failed).length, failed = all.filter(entry => entry.failed);
+  const others = lab.rec ? all.filter(({rec}) => !sameGame(rec, lab.rec)).length : 0;
+  const points = n => `${n} point${n === 1 ? '' : 's'}`;
+  $('earlier-state').textContent = !all.length ? '' : `${points(all.length)}${waiting ? `, learning from ${waiting}…` : ''}` +
+    `${others ? `, ${others} from another game or team: not used here` : ''}${failed.length ? `, couldn't learn from ${failed.length} (${failed[0].failed})` : ''}.`;
+  $('earlier-state').title = all.map(entry => entry.name).join('\n');
+}
+
+/** Whether nobody has touched the start: only what the lab picked, or names from the stats in no particular order. */
+const isUntouched = rec => rec.frames.length === 1 && !rec.subs?.length &&
+  (rec.picked === true || (rec.named && !rec.startChecked));
+
+/** The start of a point nobody has marked yet, from the earlier points: once per point, line and set of lessons. */
+function findLine() {
+  const rec = lab.rec, lessons = lessonsNow();
+  if (!rec || !lessons.length || !isUntouched(rec) || !hasShirts(rec)) return;
+  const line = statsLine(rec)?.map(player => String(player.id)) ?? null;
+  const from = JSON.stringify([startOf(rec), rec.following, line, lessons.map(lesson => lesson.start_s)]);
+  if (lab.lineFrom === from && rec.spots) return;
+  lab.lineFrom = from;
+  const looks = rec.looks.filter(look => look.t <= rec.looks[0].t + 10);
+  askEarlier({suggest: [{...rec, looks}, lessons, line]}).then(found => {
+    if (!found || lab.rec !== rec || lab.lineFrom !== from || !isUntouched(rec) || lab.pending != null) return;
+    const slot = i => `${rec.following === 'them' ? 'T' : 'P'}${i + 1}`;
+    const place = (id, spot) => ({player_id: id, u: spot.u, v: spot.v});
+    const time_s = rec.looks[0].t;
+    if (line) {
+      const named = found.spots.filter(spot => spot.id);
+      // the named first, then the rest of the line, to be placed on the spots still without a name
+      const rest = line.filter(id => !named.some(spot => spot.id === id));
+      rec.players = [...named.map(spot => spot.id), ...rest].slice(0, Math.max(ON_FIELD, named.length));
+      rec.frames = [{time_s, players: named.map(spot => place(spot.id, spot))}];
+      rec.spots = found.spots.map(({u, v}) => ({u, v}));
+    } else {
+      rec.players = Array.from({length: ON_FIELD}, (_, i) => slot(i));
+      rec.frames = [{time_s, players: found.spots.map((spot, i) => place(slot(i), spot))}];
+      rec.spots = [];
+    }
+    rec.picked = true;
+    rec.points = lessons.length;
+    prepare();
+  }, error => say('files-state', `Couldn't use the earlier points: ${error.message}`));
+}
+
+/** The spots of ours at the start that have no name yet. */
+function namelessSpots(t) {
+  const first = lab.rec?.frames[0];
+  if (!lab.rec?.spots?.length || Math.abs(t - lab.rec.looks[0].t) > 1e-6) return [];
+  const marks = first && Math.abs(first.time_s - t) < 1e-6 ? first.players : [];
+  if (marks.length >= ON_FIELD) return [];
+  return lab.rec.spots.filter(spot => !marks.some(p => Math.hypot(p.u - spot.u, p.v - spot.v) < 0.6));
+}
+
+const EARLIER_FILES = ['earlier_worker.js', 'earlier.js', 'point_end.js', 'replay.js', 'solver.js', 'subs.js', 'looks.js', 'jerseys.js', '../src/field_calibration.js', '../src/line_placement.js'];
+const asked = new Map();   // job → {resolve, reject, work}
+let earlierStart = null, earlierJob = 0;
+
+/** {learn: recording} or {suggest: [recording, lessons, line]} worked out in a worker; in the page where there can't be one. */
+async function askEarlier(work) {
+  const here = () => (work.learn ? lessonFrom(work.learn) : suggestStart(...work.suggest));
+  const worker = await (earlierStart ??= startWorker('earlier_worker.js', EARLIER_FILES).then(made => {
+    if (!made) return null;
+    made.onmessage = ({data: {job, answer, error}}) => {
+      const {resolve, reject} = asked.get(job) ?? {};
+      asked.delete(job);
+      if (error) reject?.(Error(error)); else resolve?.(answer);
+    };
+    made.onerror = event => {
+      event.preventDefault?.();
+      earlierStart = Promise.resolve(null);
+      made.terminate();
+      const waiting = [...asked.values()];
+      asked.clear();
+      for (const {resolve, reject, here: work} of waiting) { try { resolve(work()); } catch (error) { reject(error); } }
+    };
+    return made;
+  }));
+  if (!worker) return here();
+  return new Promise((resolve, reject) => {
+    const job = ++earlierJob;
+    asked.set(job, {resolve, reject, here});
+    worker.postMessage({job, ...work});
+  });
+}
 
 /** The marks, to tell whether shirts learned from them (learnShirts) are out of date. */
 const marksNow = () => JSON.stringify(lab.rec.frames.map(f => [f.time_s, f.players]));
@@ -666,15 +799,22 @@ function startSolving(fresh) {
   });
 }
 
-const WORKER_FILES = ['solver_worker.js', 'solver.js', 'subs.js', 'looks.js', '../src/field_calibration.js', '../src/line_placement.js'];
+const WORKER_FILES = ['solver_worker.js', 'solver.js', 'subs.js', 'looks.js', 'jerseys.js', '../src/field_calibration.js', '../src/line_placement.js'];
 let workerStart = null;
+
+/** A module worker from its file and all the files it loads, or null where there can't be one. */
+async function startWorker(file, files) {
+  if (typeof Worker !== 'function') return null;
+  // an import map doesn't reach into a worker: what it loads is asked for afresh, or an update could mix old files with new
+  await Promise.all(files.map(name => fetch(new URL(name, import.meta.url), {cache: 'no-cache'}).catch(() => {})));
+  return new Worker(new URL(file, import.meta.url), {type: 'module'});
+}
+
 /** The worker, or null where there can't be one. */
 function solverWorker() {
   return workerStart ??= (async () => {
-    if (typeof Worker !== 'function') return null;
-    // an import map doesn't reach into a worker: what it loads is asked for afresh, or an update could mix old files with new
-    await Promise.all(WORKER_FILES.map(name => fetch(new URL(name, import.meta.url), {cache: 'no-cache'}).catch(() => {})));
-    const worker = new Worker(new URL('solver_worker.js', import.meta.url), {type: 'module'});
+    const worker = await startWorker('solver_worker.js', WORKER_FILES);
+    if (!worker) return null;
     worker.onmessage = ({data}) => answered(data);
     worker.onerror = event => {
       event.preventDefault?.();
@@ -776,7 +916,7 @@ function playerBoxes() {
   const entry = resultAt(here.t);
   const frame = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   const boxes = [...entry?.placed.values() ?? []].map(at => here.people[at.index]?.box).filter(Boolean);
-  const spots = (frame?.players ?? []).map(p => ({u: p.u, v: p.v}));
+  const spots = [...frame?.players ?? [], ...namelessSpots(here.t)].map(p => ({u: p.u, v: p.v}));
   for (const spot of entry?.coasting.values() ?? []) spots.push(F.fieldToPixel(lab.rec.fit, spot));
   return [...boxes, ...spots.filter(Boolean).map(({u, v}) => ({x: u - 15, y: v - 45, w: 30, h: 45}))].map(stage.boxIn);
 }
@@ -854,6 +994,11 @@ function drawOverlay(ctx, stage) {
     const [id] = ids, mine = entry.placed.get(id);
     const how = mine.faint ? ' (faint)' : mine.shared ? ' (shared)' : mine.behind ? ' (behind)' : mine.filled ? ' ↶' : mine.doubt && !sureOf.has(id) ? ' ?' : '';
     tags.push({at, box, parts: [{text: shortOf(id) + how, color: colorOf(id)}]});
+  }
+  // ours, going by earlier points, but not sure who
+  for (const spot of namelessSpots(here.t)) {
+    const person = P.personAt(here.people, spot.u, spot.v), box = person && boxOf(person);
+    tags.push({at: box ? {x: box.x + box.w / 2, y: box.y} : stage.toScreen(spot.u, spot.v - 40), box, parts: [{text: '?', color: '#ffffff'}]});
   }
   for (const [id, spot] of entry?.coasting ?? []) {
     const p = F.fieldToPixel(lab.rec.fit, spot);
@@ -1226,7 +1371,7 @@ function renderCheck(entry) {
   $('check-count').classList.toggle('enough', done.enough);
   const stretch = `Longest stretch without a check: ${done.gap < 10 ? Math.round(done.gap * 10) / 10 : Math.round(done.gap)} s.`;
   say('check-state', lab.solving ? 'Working out the paths…'
-    : lab.pending != null ? `${entry?.moved?.length ? `${entry.moved.map(shortOf).join(', ')}: mark them too, or leave it to the tracker. ` : ''}Put anyone else who's wrong right, then tap E.`
+    : lab.pending != null ? `${entry?.moved?.length ? `${entry.moved.map(shortOf).join(', ')}: mark them too, or leave it to the tracker. ` : ''}Put anyone else who's wrong right, then ${look().t === lab.rec.frames[0].time_s ? 'go on with Next check' : 'tap E'}.`
     : frame && unmarked.length && unmarked.length < on.length ? `Marked here: all but ${unmarked.map(shortOf).join(', ')}. ${stretch}`
       : done.enough ? `${stretch} ${done.recent ? `${done.recent.right} of the last ${done.recent.of} players marked were already right. ` : ''}More checks add little; D steps through the doubts left.`
         : `${stretch}${last ? ` ${last}.` : ''}`);
@@ -1509,7 +1654,8 @@ function render() {
   const ours = here.people.filter(p => p.team === 'us').length;
   say('look-state', `Look ${lab.index + 1} of ${lab.teamed.looks.length}: ${here.people.length} people found, ${ours} in your colour.` +
     (entry ? ` ${entry.placed.size} players on someone, ${entry.coasting.size} carried on unseen.` : isAfter(lab.rec, here.t) ? ' (after the point)' : ' (the start)') +
-    (lab.teamed.learned ? ' Teams told apart by the shirts of those you marked: they don\'t read as the colours picked.'
+    (lab.teamed.learned === 'earlier' ? ' Teams told apart by the shirts in earlier points: they don\'t read as the colours picked.'
+      : lab.teamed.learned ? ' Teams told apart by the shirts of those you marked: they don\'t read as the colours picked.'
       : lab.teamed.unread ? ' Few shirts read as the colours picked: mark the whole line at one look and the teams are told apart from that.' : ''));
   renderCheck(entry);
   renderEnd();
@@ -1554,8 +1700,22 @@ function renderScore() {
   $('score').innerHTML = html;
 }
 
+/** What the earlier points gave, until every spot has its name and something was marked. */
+function renderSuggested() {
+  const {rec} = lab, first = rec.looks[0].t, left = namelessSpots(first).length;
+  const show = !!rec.spots && (rec.picked || left > 0);
+  $('suggest-hint').hidden = !show;
+  if (!show) return;
+  const from = `Going by ${rec.points} earlier point${rec.points === 1 ? '' : 's'}`;
+  const named = rec.frames[0]?.players.filter(p => !isUnnamed(p.player_id)).length ?? 0, all = rec.spots.length || rec.frames[0].players.length;
+  $('suggest-hint').textContent = `${from}, ${all} of yours found at the start` + (rec.spots.length ? `, ${named} named. ` : '. ') +
+    (left ? `Click ${left === 1 ? 'the one' : `the ${left}`} tagged ? there and pick ${left === 1 ? 'their name' : 'their names'}, put right any that are wrong, then go on with Next check.`
+      : rec.spots.length ? 'Put right any that are wrong, then go on with Next check.' : 'Open the stats to have some of them named.');
+}
+
 function renderPlayers(entry) {
-  $('name-hint').hidden = !(lab.rec.named && !lab.rec.startChecked);
+  renderSuggested();
+  $('name-hint').hidden = !(lab.rec.named && !lab.rec.startChecked) || !!lab.rec.spots;
   const here = look();
   const marked = lab.rec.frames.find(f => Math.abs(f.time_s - here.t) < 1e-6);
   const together = byPerson(entry?.placed ?? new Map(), lab.rec.players);
