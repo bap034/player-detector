@@ -1,5 +1,5 @@
 // "Find the points" in the lab: looks the panorama over (player_scan.js), lists the points found (point_finder.js) with
-// the panorama beside them to check against, and adds them to the points export that's open.
+// the panorama beside them to check against, and adds them to the game's points.
 import {scanPlayers} from './player_scan.js';
 import {addSuggested, markedPoint, suggestPoints} from './point_finder.js';
 import {clock} from '../src/panorama_stage.js';
@@ -7,8 +7,8 @@ import {clock} from '../src/panorama_stage.js';
 const $ = id => document.getElementById(id);
 
 /**
- * files() → {panorama, doc, fit, size}, or null until the panorama and a points export with a field are open.
- * busy(): something else is using the player finder. onAdd(doc): the points with those found added.
+ * files() → {panorama, doc, fit, size}, or null until the panorama is open and its field marked.
+ * busy(): something else is using the player finder. onAdd(doc, duration_s): the points with those found added, and the panorama's length.
  * Returns {refresh, running}: refresh() after the files or what's going on change.
  */
 export function createFindView({files, busy, onAdd, onRun, save}) {
@@ -36,7 +36,7 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
         saved = JSON.parse(localStorage.getItem(key) ?? 'null');
       } catch { /* looked over again instead */ }
       take(saved?.looks ? saved : null);
-      say(now ? '' : 'Open the panorama and the points export first (step 1).');
+      say('');
     }
     $('find-go').disabled = !now || (busy() && !abort);
     $('find-go').textContent = abort ? 'Cancel' : found ? 'Look again' : 'Suggest points';
@@ -104,7 +104,7 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
     $('find-add').disabled = !adding.length || !!abort;
     $('find-add').textContent = `Add ${adding.length} to the points`;
     $('find-save').hidden = !added;
-    $('find-summary').textContent = `${items.length} found · ${items.length - fresh.length} in the points file already`;
+    $('find-summary').textContent = `${items.length} found · ${items.length - fresh.length} already in the points`;
     list.replaceChildren(...items.map(item => {
       const row = document.createElement('li'), marked = markedPoint(doc.points, item);
       row.classList.toggle('done', !!marked || item.out);
@@ -112,7 +112,7 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
         item.end_s == null ? ' no end seen ' : button(clock(item.end_s), 'See the goal: from 8 s before', () => goTo(item.end_s - 8)));
       const about = document.createElement('span');
       about.className = 'muted';
-      about.textContent = marked ? 'in the points file' : item.out ? 'left out' : '';
+      about.textContent = marked ? 'in the points' : item.out ? 'left out' : '';
       row.append(about);
       if (!marked) {
         row.append(button(item.out ? '↺' : '✕', item.out ? 'Put it back' : 'Not a point: leave it out', () => {
@@ -149,8 +149,8 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
   $('find-add').addEventListener('click', () => {
     const doc = files().doc, next = addSuggested(doc, items.filter(item => !item.out));
     added = true;
-    say(`Added ${next.points.length - doc.points.length}: pick one in step 2. Save the points file to keep them, or to import them in the site.`);
-    onAdd(next);
+    say(`Added ${next.points.length - doc.points.length}: pick one in step 2. Save the points file to import them in the site.`);
+    onAdd(next, found.duration_s);
   });
   $('find-save').addEventListener('click', save);
   return {refresh, running: () => !!abort};

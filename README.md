@@ -236,8 +236,8 @@ https://bap034.github.io/player-detector/lab/, or http://localhost:8000/lab/ wit
 files with the buttons or drop them anywhere on the page, several at once (each is told apart by what's in
 it). In Chrome and Edge the lab remembers which files they were (a reference to each, kept in the browser,
 not the file) and opens them again next time: at once, or with one click on **Reopen** when the browser
-asks again; **Forget files** stops that. Open the panorama and the points export
-(Export JSON from the site, after marking the field; the stats are optional, for the camera's lens and
+asks again; **Forget files** stops that. Open the panorama, mark the field and find the points
+(or open a points export from the site; the stats are optional, for the camera's lens, jersey colours and
 players' names), pick a point and **Record the point**: it runs the player finder four times a second through
 the point, as Follow does, and keeps what it found (where each person stood, their box, jersey colour), not
 the picture. **Save recording** keeps that as a file, so next time it opens in a moment, without the footage; in
@@ -353,7 +353,9 @@ out: counting a jersey less when the person hasn't moved.
 
 **Find the points** (lab only; `lab/point_finder.js` the rules, `lab/player_scan.js` the looks, `lab/find_view.js` the
 panel) finds each point's start *and* end from where everyone stands, instead of marking each one in the site. It
-needs the panorama and a points export with the field; the export may have no points yet. A 90-minute game takes about
+needs only the panorama: **Mark the field…** opens the site's own dialog for its corners. What's marked and found is kept in
+this browser for that panorama, and a points export from the site can be opened instead. Jersey colours come from the
+stats, or are picked there; they're only for recording a point. A 90-minute game takes about
 four minutes in Chrome on a recent Mac. Only how many people stood where is kept, in this browser.
 
 - **Start**: both teams stand on their goal lines with nobody in between, then run. A point starts about 4 s before.

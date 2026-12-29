@@ -51,3 +51,8 @@ test('the lab asks afresh for every file its worker loads, as the import map doe
   const [, list] = readFileSync(new URL('lab.js', lab), 'utf8').match(/const WORKER_FILES = \[(.*?)\];/);
   assert.deepEqual(list.split(', ').map(name => new URL(name.slice(1, -1), lab).href).sort(), [...needed].sort());
 });
+
+test('the lab marks the field in the same dialog as the site', () => {
+  const dialogOf = page => /<dialog id="field-dialog"[\s\S]*?<\/dialog>/.exec(readFileSync(new URL(page, import.meta.url), 'utf8'))[0];
+  assert.equal(dialogOf('../lab/index.html'), dialogOf('../index.html'));
+});

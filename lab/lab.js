@@ -16,6 +16,7 @@ import {checkOf, doubled, progress, whileMarking} from './checks.js';
 import {createSolver, nextCheck, solved} from './solver.js';
 import {breaks, changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, playing, subOff, subOn, removeOff, removeOn} from './subs.js';
 import {KIND, ON_FIELD, replay, withTeams, autoStart, switchTeam} from './replay.js';
+import {openFieldDialog, wireFieldDialog} from '../src/field_dialog.js';
 import {createFindView} from './find_view.js';
 import {isChecked, lessonFrom, sameGame, shirtsFrom, suggestStart} from './earlier.js';
 
@@ -30,6 +31,7 @@ const lab = {
   doc: null, panorama: null, stage: null, games: [], names: new Map(),
   pointsData: null, pointsHandle: null, rec: null, teamed: null, tracked: null, result: null, base: null, options: {},
   index: 0, selected: null, recording: null, rereading: null, solver: null, solving: null, playing: null, recHandle: null,
+  own: false,    // the points were started here, not opened from a file
   finder: null,  // Find the points (find_view.js)
   earlier: [],   // points to learn from, {rec, name, lesson: null until it's worked out, failed}
 };
@@ -98,8 +100,10 @@ async function openFiles(list, as = null) {
     known.splice(known.indexOf(entry), 1);
     if (!learnFrom(entry.data, entry.file.name)) problems.push(`${entry.file.name}: too few checks to learn from (it needs the whole line marked by name at 3 looks)`);
   }
+  const pointsToo = known.some(entry => entry.kind === 'points');
   for (const entry of known) {
     try {
+      if (entry.kind === 'panorama') panoramaOpened(entry.file, pointsToo);
       LOAD[entry.kind](entry.file, entry.data, entry.handle);
       opened[entry.kind] = entry.file.name;
       if (entry.handle) remember(entry.kind, entry.handle);
@@ -118,6 +122,7 @@ const LOAD = {
     const doc = M.fromExport(data);
     if (!doc.field) throw Error('it has no field corners: mark the field in the site first, then Export JSON');
     lab.doc = doc;
+    lab.own = false;
     lab.pointsData = data;
     lab.pointsHandle = handle ?? null;
     fillPoints();
@@ -133,6 +138,7 @@ const LOAD = {
     addNames();
     $('game').innerHTML = lab.games.map((game, i) => `<option value="${i}">${escape([game.date, game.tournament, `${game.us ?? ''} vs ${game.opponent ?? ''}`].filter(Boolean).join(' · '))}</option>`).join('');
     $('game-pick').hidden = !lab.games.length;
+    colorsFromStats();
     if (lab.rec) { showTeams(); prepare(); }
     render();
   },
@@ -311,7 +317,8 @@ function fitNow() {
 }
 
 function updateButtons() {
-  const canRecord = !!(lab.doc && lab.panorama);
+  const canRecord = !!(lab.doc?.points.length && lab.panorama);
+  renderField();
   lab.finder?.refresh();
   $('record').disabled = (!canRecord && !lab.recording) || !!lab.rereading || !!lab.finder?.running();
   $('save-recording').disabled = !lab.rec || lab.rereading;
@@ -329,16 +336,121 @@ function updateButtons() {
   $('workspace').hidden = !lab.rec;
   $('review-wait').hidden = !!lab.rec;
   if (!lab.recording && !lab.rec) {
-    const need = [!lab.panorama && 'the panorama', !lab.doc && 'the points export'].filter(Boolean);
-    say('record-state', need.length ? `Open ${need.join(' and ')} first (step 1).` : 'Pick a point and record it.');
+    say('record-state', !lab.panorama ? 'Open the panorama first (step 1).' : canRecord ? 'Pick a point and record it.'
+      : 'No points yet: find them below, or open a points export (step 1).');
   }
+}
+
+// ---- points started here: with no points export, the field is marked on the panorama as in the site, and the game's
+// points kept in this browser under the panorama's name and size (never the video itself)
+
+const ownKey = () => `player-detector-lab:points:${lab.panorama.name}:${lab.panorama.size}`;
+
+function saveOwn() {
+  if (!lab.own || !lab.panorama) return;
+  lab.pointsData = M.toExport(lab.doc);
+  try {
+    localStorage.setItem(ownKey(), JSON.stringify(lab.pointsData));
+  } catch { /* still there until the page closes: Save points file keeps them */ }
+}
+
+/** Another panorama: points of the one before don't go with it, unless they were opened together. */
+function panoramaOpened(file, pointsToo) {
+  const same = lab.panorama?.name === file.name && lab.panorama.size === file.size;
+  const theirs = lab.doc?.panorama?.name === file.name && lab.doc.panorama.size === file.size;
+  lab.panorama = file;
+  if (same || theirs || pointsToo) return;
+  if (lab.doc && !lab.own) store('readwrite', s => s.delete('points')).catch(() => {});
+  delete opened.points;
+  lab.doc = lab.pointsData = lab.pointsHandle = null;
+  lab.own = false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(ownKey()) ?? 'null');
+    if (saved) {
+      lab.doc = M.fromExport(saved);
+      lab.pointsData = saved;
+      lab.own = true;
+    }
+  } catch { /* started afresh */ }
+  if (lab.doc) fillPoints();
+  else $('point').innerHTML = '';
+  colorsFromStats();
+}
+
+const statsGame = () => lab.games[Number($('game').value)] ?? null;
+
+/** The jersey colours in the stats, for points started here, unless picked here. */
+function colorsFromStats() {
+  if (!lab.own) return;
+  for (const side of ['us', 'them']) {
+    const color = statsGame()?.colors?.[side];
+    if (color && M.teamColors(lab.doc)[side].from !== 'you') lab.doc = M.setTeamColor(lab.doc, side, color, 'stats');
+  }
+  saveOwn();
+}
+
+function openField() {
+  const camera = statsGame()?.camera, cones = camera?.cones ?? {};
+  const saved = lab.doc?.field ?? null;
+  const fromStats = F.fieldFromStats(camera?.field_yards);
+  openFieldDialog({
+    file: lab.panorama, saved, lens: F.lensFromStats(camera?.lens) ?? F.DEFAULT_LENS,
+    size: fromStats ?? {...F.DEFAULT_FIELD}, sizeFrom: fromStats ? 'stats' : 'default',
+    statsCorners: Object.fromEntries(F.LANDMARKS.map(l => l.name).filter(name => cones[name]).map(name => [name, cones[name]])),
+    at_s: lab.doc?.points[0]?.start_s ?? 0,
+    onSave(field) {
+      if (!lab.doc) {
+        lab.own = true;
+        lab.doc = M.setPanorama(M.createDocument(), {name: lab.panorama.name, size: lab.panorama.size});
+      }
+      lab.doc = M.setField(lab.doc, field);
+      if (lab.own) colorsFromStats();
+      else lab.pointsData = {...lab.pointsData, field: lab.doc.field};
+      updateButtons();
+    },
+  });
+}
+
+function renderField() {
+  $('mark-field').disabled = !lab.panorama || !!lab.finder?.running();
+  $('mark-field').textContent = lab.doc?.field ? 'Change the field…' : 'Mark the field…';
+  $('mark-field').classList.toggle('primary', !!lab.panorama && !lab.doc?.field);
+  let text = 'Open the panorama first (step 1).';
+  if (lab.panorama && !lab.doc?.field) text = 'Click its corners on the panorama, so everyone can be placed on it.';
+  else if (lab.panorama) {
+    try {
+      const count = Object.keys(lab.doc.field.corners).length, {worst} = fitNow();
+      text = `${count} corners, ` + (worst <= 2.5 ? `fitting within ${worst.toFixed(1)} yd.` : 'but at least one is far off: check them.');
+    } catch (error) {
+      text = `The corners don't fit: ${error.message}`;
+    }
+    const other = lab.doc.panorama;
+    if (other && other.size !== lab.panorama.size) text += ` Marked on another panorama (${other.name}): check that the field still lines up.`;
+  }
+  say('field-state', text);
+  $('jersey-colors').hidden = !lab.own;
+  if (!lab.own) return;
+  const teams = M.teamColors(lab.doc);
+  for (const side of ['us', 'them']) $(`color-${side}`).value = teams[side].color ?? '#808080';
+  const missing = [!teams.us.color && 'ours', !teams.them.color && 'theirs'].filter(Boolean);
+  say('color-state', missing.length ? `Pick ${missing.join(' and ')}: they tell the teams apart when you record a point. Finding points doesn't need them.` : '');
+}
+
+wireFieldDialog();
+$('mark-field').addEventListener('click', openField);
+for (const side of ['us', 'them']) {
+  $(`color-${side}`).addEventListener('change', event => {
+    lab.doc = M.setTeamColor(lab.doc, side, event.target.value);
+    saveOwn();
+    updateButtons();
+  });
 }
 
 // ---- finding the points (find_view.js)
 
 lab.finder = createFindView({
   files() {
-    if (!lab.panorama || !lab.doc) return null;
+    if (!lab.panorama || !lab.doc?.field) return null;
     try {
       return {panorama: lab.panorama, doc: lab.doc, fit: fitNow(), size: lab.doc.field.size};
     } catch {
@@ -347,20 +459,23 @@ lab.finder = createFindView({
   },
   busy: () => !!(lab.recording || lab.rereading),
   onRun: () => updateButtons(),
-  onAdd(doc) {
+  onAdd(doc, duration_s) {
+    if (lab.own) doc = M.setPanorama(doc, {...doc.panorama, duration_s});
     const picked = $('point').value;
     lab.doc = doc;
     // what the site put in the file beside the points (the stats' lines, say) stays
     const data = M.toExport(doc), before = lab.pointsData;
     lab.pointsData = {...before, ...data, field: before.field,
       points: data.points.map(point => ({...before.points.find(old => old.start_s === point.start_s), ...point}))};
+    saveOwn();
     fillPoints();
     if (picked) $('point').value = picked;
     updateButtons();
     render();
   },
   // a file of its own: the one opened keeps what it had
-  save: () => download(JSON.stringify(lab.pointsData, null, 2), `${(opened.points ?? 'points.json').replace(/\.json$/i, '')}-suggested.json`),
+  save: () => download(JSON.stringify(lab.pointsData, null, 2), lab.own ? `${lab.panorama.name.replace(/\.\w+$/, '')}-points.json`
+    : `${(opened.points ?? 'points.json').replace(/\.json$/i, '')}-suggested.json`),
 });
 updateButtons();
 
@@ -616,7 +731,11 @@ function showTeams() {
   $('team-pick').hidden = !lab.rec;
 }
 
-$('game').addEventListener('change', () => lab.rec && showTeams());
+$('game').addEventListener('change', () => {
+  colorsFromStats();
+  updateButtons();
+  if (lab.rec) showTeams();
+});
 $('team').addEventListener('change', () => {
   if (!lab.rec || ($('team').value === 'them') === (lab.rec.following === 'them')) return;
   lab.rec = switchTeam(lab.rec);
@@ -1465,6 +1584,7 @@ async function updatePoints() {
     } else download(text, opened.points ?? 'points.json');
     lab.pointsData = data;
     lab.doc = doc;
+    saveOwn();
     const picked = $('point').selectedIndex;
     fillPoints();
     $('point').selectedIndex = picked;

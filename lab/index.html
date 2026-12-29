@@ -6,47 +6,47 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612290107">
-<link rel="stylesheet" href="lab.css?v=202612290107">
+<link rel="stylesheet" href="../src/style.css?v=202612290120">
+<link rel="stylesheet" href="lab.css?v=202612290120">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612290107",
-    "../src/clips.js": "../src/clips.js?v=202612290107",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290107",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290107",
-    "../src/detection.js": "../src/detection.js?v=202612290107",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290107",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290107",
-    "../src/game_view.js": "../src/game_view.js?v=202612290107",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290107",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612290107",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290107",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290107",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290107",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612290107",
-    "../src/points_model.js": "../src/points_model.js?v=202612290107",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290107",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612290107",
-    "../src/scanner.js": "../src/scanner.js?v=202612290107",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612290107",
-    "../src/zip.js": "../src/zip.js?v=202612290107",
-    "./checks.js": "./checks.js?v=202612290107",
-    "./earlier.js": "./earlier.js?v=202612290107",
-    "./find_view.js": "./find_view.js?v=202612290107",
-    "./jerseys.js": "./jerseys.js?v=202612290107",
-    "./joined.js": "./joined.js?v=202612290107",
-    "./joined_stage.js": "./joined_stage.js?v=202612290107",
-    "./labels.js": "./labels.js?v=202612290107",
-    "./looks.js": "./looks.js?v=202612290107",
-    "./player_scan.js": "./player_scan.js?v=202612290107",
-    "./point_end.js": "./point_end.js?v=202612290107",
-    "./point_finder.js": "./point_finder.js?v=202612290107",
-    "./replay.js": "./replay.js?v=202612290107",
-    "./solver.js": "./solver.js?v=202612290107",
-    "./subs.js": "./subs.js?v=202612290107"
+    "../src/app.js": "../src/app.js?v=202612290120",
+    "../src/clips.js": "../src/clips.js?v=202612290120",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290120",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290120",
+    "../src/detection.js": "../src/detection.js?v=202612290120",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290120",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290120",
+    "../src/game_view.js": "../src/game_view.js?v=202612290120",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290120",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612290120",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290120",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290120",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290120",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612290120",
+    "../src/points_model.js": "../src/points_model.js?v=202612290120",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290120",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612290120",
+    "../src/scanner.js": "../src/scanner.js?v=202612290120",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612290120",
+    "../src/zip.js": "../src/zip.js?v=202612290120",
+    "./checks.js": "./checks.js?v=202612290120",
+    "./earlier.js": "./earlier.js?v=202612290120",
+    "./find_view.js": "./find_view.js?v=202612290120",
+    "./jerseys.js": "./jerseys.js?v=202612290120",
+    "./joined.js": "./joined.js?v=202612290120",
+    "./joined_stage.js": "./joined_stage.js?v=202612290120",
+    "./labels.js": "./labels.js?v=202612290120",
+    "./looks.js": "./looks.js?v=202612290120",
+    "./player_scan.js": "./player_scan.js?v=202612290120",
+    "./point_end.js": "./point_end.js?v=202612290120",
+    "./point_finder.js": "./point_finder.js?v=202612290120",
+    "./replay.js": "./replay.js?v=202612290120",
+    "./solver.js": "./solver.js?v=202612290120",
+    "./subs.js": "./subs.js?v=202612290120"
   }
 }</script>
-<script type="module" src="lab.js?v=202612290107"></script>
+<script type="module" src="lab.js?v=202612290120"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -71,7 +71,7 @@
 
         <span class="have" id="have-points"></span>
         <label class="button">Points export… <input type="file" id="points-file" accept=".json,application/json" hidden></label>
-        <span class="muted">From the site: <b>Export JSON</b>, after marking the field. It gives the points and where the field is.</span>
+        <span class="muted">Optional: <b>Export JSON</b> from the site, or a points file saved here. Without one, mark the field and find the points below.</span>
 
         <span class="have" id="have-stats"></span>
         <label class="button">Stats… <input type="file" id="stats-file" accept=".json,application/json" hidden></label>
@@ -119,10 +119,20 @@
   </ol>
 
   <details id="find" class="lab-step lab-find" open>
-    <summary>Find the points <span class="muted">instead of marking each one in the site</span></summary>
+    <summary>Find the points <span class="muted">from the panorama alone</span></summary>
     <p class="muted">Looks over the whole panorama for where everyone stands: a point starts as both lined-up teams go, and ends
-      as the sidelines come onto the field after the goal. A few minutes for a whole game. The points export only has to have
-      the field; points in it are left as they are.</p>
+      as the sidelines come onto the field after the goal. A few minutes for a whole game. Points already there
+      are left as they are.</p>
+    <p class="lab-row">
+      <button id="mark-field" disabled>Mark the field…</button>
+      <span id="field-state" class="muted"></span>
+    </p>
+    <p class="lab-row" id="jersey-colors" hidden>
+      <span>Jersey colours, for recording:</span>
+      <label>Us <input type="color" id="color-us"></label>
+      <label>Them <input type="color" id="color-them"></label>
+      <span id="color-state" class="muted"></span>
+    </p>
     <p class="lab-row">
       <button id="find-go" class="primary" disabled>Suggest points</button>
       <progress id="find-bar" max="1" value="0" hidden></progress>
@@ -219,6 +229,44 @@
     </aside>
   </div>
 </main>
+<!-- the same as the site's (a test checks) -->
+<dialog id="field-dialog" class="panorama-dialog">
+  <div class="dialog-corner">
+    <button id="field-close" class="dialog-close" title="Close (Esc)" aria-label="Close">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+  </div>
+  <h2>Mark the field</h2>
+  <p class="muted">Click each corner of the field where it meets the ground: the selected one is lit on the map. At least 4,
+    all 8 is best. A corner you can't see can be left out, or try another moment of the game. Scroll the picture
+    to zoom; drag to move it; the arrow keys nudge the selected corner.</p>
+  <div class="field-layout">
+    <div class="field-view">
+      <div class="field-stage" id="field-stage" tabindex="0">
+        <canvas id="field-canvas"></canvas>
+      </div>
+      <div class="field-time">
+        <button id="field-back" title="10 s earlier">−10 s</button>
+        <input type="range" id="field-seek" min="0" max="1" step="0.1" value="0" aria-label="Moment of the game">
+        <button id="field-forward" title="10 s later">+10 s</button>
+        <span id="field-time" class="muted"></span>
+        <label class="muted"><input type="checkbox" id="field-lines" checked> Field lines</label>
+        <button id="field-fit" title="Show the whole picture">Fit</button>
+      </div>
+    </div>
+    <aside class="field-side">
+      <canvas id="field-loupe" class="loupe" width="320" height="160" aria-label="Magnified view of the picture"></canvas>
+      <svg id="field-map" class="field-map" viewBox="-6 -8 122 58" aria-label="Field corners"></svg>
+      <ol id="field-corners" class="pick-list"></ol>
+      <p id="field-fit-state" class="step-state fit-state"></p>
+      <p id="field-size" class="muted"></p>
+      <div class="field-actions">
+        <button id="field-stats" hidden>Use the stats' corners</button>
+        <button id="field-clear">Clear all</button>
+        <button id="field-save" class="primary">Save</button>
+      </div>
+    </aside>
+  </div>
+</dialog>
 <div id="who" class="who-pop" role="menu" aria-label="Who is this?" hidden></div>
 </body>
 </html>
