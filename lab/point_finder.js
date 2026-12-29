@@ -10,6 +10,8 @@
 // A look is [t, left, right, middle, all]: how many people stand at each goal line, between the lines, and on the
 // field altogether (see countLook). Looks come every STEP seconds; `fine` ones, closer together, place the times.
 
+import * as M from '../src/points_model.js';
+
 export const STEP = 4;   // seconds between looks over the whole game (2 finds the same, in twice the time)
 
 const LINE = 5;          // people at a goal line that count as lined up
@@ -31,6 +33,8 @@ export function countLook(people, size, sure = 0.3) {
   return [between(endzone - 4, endzone + 2.5), between(length - endzone - 2.5, length - endzone + 4),
     between(endzone + 5, length - endzone - 5), between(-3, length + 3)];
 }
+
+const SAME = 10;          // s: a point starting this close to a suggested one is the same point
 
 const linedUp = ([, left, right, middle]) => Math.max(left, right) >= LINE && middle <= CLEAR;
 
@@ -99,4 +103,32 @@ export function fineTimes(looks) {
     for (const crowd of crowds(looks, t + 6, pulls[i + 1] ?? Infinity).slice(0, 4)) add(crowd - STEP, crowd, 1);
   });
   return [...times].sort((a, b) => a - b);
+}
+
+/** A game's points: [{start_s, end_s (null with no crowd seen), check, others}] (see findEnd), in time order. */
+export function suggestPoints({looks, fine, duration_s}) {
+  const starts = findPulls(looks, fine).map(startFor);
+  return starts.map((start_s, i) => ({start_s, ...(findEnd(looks, start_s, starts[i + 1] ?? duration_s, fine) ?? {end_s: null, check: true, others: []})}));
+}
+
+/** The point already marked that a suggested one is, or starts inside of, or null. */
+export function markedPoint(points, {start_s}) {
+  return points.find(p => Math.abs(p.start_s - start_s) <= SAME || (start_s > p.start_s && p.end_s != null && !p.end_estimated && start_s < p.end_s)) ?? null;
+}
+
+/**
+ * The points document with the suggested points not marked yet added, those marked left as they are. Their ends count as
+ * marked, as the site moves estimated ones to the next pull; those worth a look say so in their note.
+ */
+export function addSuggested(doc, suggestions) {
+  let next = doc;
+  for (const suggestion of suggestions.filter(s => !markedPoint(doc.points, s))) {
+    const {start_s, end_s, check} = suggestion;
+    next = M.startPoint(next, start_s);
+    const {id} = next.points.find(p => p.start_s === start_s);
+    const following = Math.min(...next.points.map(p => p.start_s).filter(t => t > start_s));
+    if (end_s != null) next = M.setPointTimes(next, id, {end_s: Math.min(end_s, following)});
+    if (check) next = M.setNote(next, id, 'check the end');
+  }
+  return next;
 }

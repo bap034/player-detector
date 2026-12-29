@@ -5,32 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Player Detector: points</title>
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="src/style.css?v=202612290042">
+<link rel="stylesheet" href="src/style.css?v=202612290107">
 <script type="importmap">{
   "imports": {
-    "./src/app.js": "./src/app.js?v=202612290042",
-    "./src/clips.js": "./src/clips.js?v=202612290042",
-    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612290042",
-    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612290042",
-    "./src/detection.js": "./src/detection.js?v=202612290042",
-    "./src/field_calibration.js": "./src/field_calibration.js?v=202612290042",
-    "./src/field_dialog.js": "./src/field_dialog.js?v=202612290042",
-    "./src/game_view.js": "./src/game_view.js?v=202612290042",
-    "./src/line_dialog.js": "./src/line_dialog.js?v=202612290042",
-    "./src/line_placement.js": "./src/line_placement.js?v=202612290042",
-    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612290042",
-    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612290042",
-    "./src/panorama_stage.js": "./src/panorama_stage.js?v=202612290042",
-    "./src/person_detector.js": "./src/person_detector.js?v=202612290042",
-    "./src/player_scan.js": "./src/player_scan.js?v=202612290042",
-    "./src/player_scan_worker.js": "./src/player_scan_worker.js?v=202612290042",
-    "./src/point_finder.js": "./src/point_finder.js?v=202612290042",
-    "./src/points_model.js": "./src/points_model.js?v=202612290042",
-    "./src/pull_detector.js": "./src/pull_detector.js?v=202612290042",
-    "./src/rate_control.js": "./src/rate_control.js?v=202612290042",
-    "./src/scanner.js": "./src/scanner.js?v=202612290042",
-    "./src/stats_import.js": "./src/stats_import.js?v=202612290042",
-    "./src/zip.js": "./src/zip.js?v=202612290042"
+    "./src/app.js": "./src/app.js?v=202612290107",
+    "./src/clips.js": "./src/clips.js?v=202612290107",
+    "./src/decode_scan_worker.js": "./src/decode_scan_worker.js?v=202612290107",
+    "./src/decode_scanner.js": "./src/decode_scanner.js?v=202612290107",
+    "./src/detection.js": "./src/detection.js?v=202612290107",
+    "./src/field_calibration.js": "./src/field_calibration.js?v=202612290107",
+    "./src/field_dialog.js": "./src/field_dialog.js?v=202612290107",
+    "./src/game_view.js": "./src/game_view.js?v=202612290107",
+    "./src/line_dialog.js": "./src/line_dialog.js?v=202612290107",
+    "./src/line_placement.js": "./src/line_placement.js?v=202612290107",
+    "./src/mp4_clip.js": "./src/mp4_clip.js?v=202612290107",
+    "./src/mp4_demux.js": "./src/mp4_demux.js?v=202612290107",
+    "./src/panorama_stage.js": "./src/panorama_stage.js?v=202612290107",
+    "./src/person_detector.js": "./src/person_detector.js?v=202612290107",
+    "./src/points_model.js": "./src/points_model.js?v=202612290107",
+    "./src/pull_detector.js": "./src/pull_detector.js?v=202612290107",
+    "./src/rate_control.js": "./src/rate_control.js?v=202612290107",
+    "./src/scanner.js": "./src/scanner.js?v=202612290107",
+    "./src/stats_import.js": "./src/stats_import.js?v=202612290107",
+    "./src/zip.js": "./src/zip.js?v=202612290107"
   }
 }</script>
 <!-- release:end -->
@@ -98,10 +95,8 @@
     </div>
     <section id="suggest-box">
       <div class="suggest-head">
-        <button id="suggest-points" disabled>Suggest points</button>
-        <button id="suggest" disabled title="Find the pulls from the camera's swings on the game video">Suggest pulls</button>
+        <button id="suggest" disabled>Suggest pulls</button>
         <span id="suggest-summary" class="muted"></span>
-        <button id="suggest-all" hidden title="Start a point at every suggestion still to check, each with its suggested end">Add all</button>
       </div>
       <div id="scan" hidden>
         <div id="scan-preview"></div>
@@ -112,10 +107,9 @@
           <button id="scan-cancel">Cancel</button>
         </div>
       </div>
-      <p id="suggest-help" class="muted"><b>Suggest points</b> finds each point's start and end from where everyone
-        stands on the panorama (with the field marked): both teams lined up, and people coming on after a goal.
-        <b>Suggest pulls</b> needs only the game video: it finds where the camera swings to follow a pull. Both read the
-        video on this computer. Suggestions are only hints: check each one.</p>
+      <p id="suggest-help" class="muted">Reads the video's frames on this computer to find where the camera
+        swings to follow a pull. You can switch tabs while it runs (Safari goes faster while this tab is visible).
+        Suggestions are only hints: check each one.</p>
       <ol id="suggestions"></ol>
     </section>
     <section id="stats-box" hidden>

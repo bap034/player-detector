@@ -6,47 +6,47 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612290042">
-<link rel="stylesheet" href="lab.css?v=202612290042">
+<link rel="stylesheet" href="../src/style.css?v=202612290107">
+<link rel="stylesheet" href="lab.css?v=202612290107">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612290042",
-    "../src/clips.js": "../src/clips.js?v=202612290042",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290042",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290042",
-    "../src/detection.js": "../src/detection.js?v=202612290042",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290042",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290042",
-    "../src/game_view.js": "../src/game_view.js?v=202612290042",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290042",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612290042",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290042",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290042",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290042",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612290042",
-    "../src/player_scan.js": "../src/player_scan.js?v=202612290042",
-    "../src/player_scan_worker.js": "../src/player_scan_worker.js?v=202612290042",
-    "../src/point_finder.js": "../src/point_finder.js?v=202612290042",
-    "../src/points_model.js": "../src/points_model.js?v=202612290042",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290042",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612290042",
-    "../src/scanner.js": "../src/scanner.js?v=202612290042",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612290042",
-    "../src/zip.js": "../src/zip.js?v=202612290042",
-    "./checks.js": "./checks.js?v=202612290042",
-    "./earlier.js": "./earlier.js?v=202612290042",
-    "./jerseys.js": "./jerseys.js?v=202612290042",
-    "./joined.js": "./joined.js?v=202612290042",
-    "./joined_stage.js": "./joined_stage.js?v=202612290042",
-    "./labels.js": "./labels.js?v=202612290042",
-    "./looks.js": "./looks.js?v=202612290042",
-    "./point_end.js": "./point_end.js?v=202612290042",
-    "./replay.js": "./replay.js?v=202612290042",
-    "./solver.js": "./solver.js?v=202612290042",
-    "./subs.js": "./subs.js?v=202612290042"
+    "../src/app.js": "../src/app.js?v=202612290107",
+    "../src/clips.js": "../src/clips.js?v=202612290107",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290107",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290107",
+    "../src/detection.js": "../src/detection.js?v=202612290107",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290107",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290107",
+    "../src/game_view.js": "../src/game_view.js?v=202612290107",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290107",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612290107",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290107",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290107",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290107",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612290107",
+    "../src/points_model.js": "../src/points_model.js?v=202612290107",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290107",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612290107",
+    "../src/scanner.js": "../src/scanner.js?v=202612290107",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612290107",
+    "../src/zip.js": "../src/zip.js?v=202612290107",
+    "./checks.js": "./checks.js?v=202612290107",
+    "./earlier.js": "./earlier.js?v=202612290107",
+    "./find_view.js": "./find_view.js?v=202612290107",
+    "./jerseys.js": "./jerseys.js?v=202612290107",
+    "./joined.js": "./joined.js?v=202612290107",
+    "./joined_stage.js": "./joined_stage.js?v=202612290107",
+    "./labels.js": "./labels.js?v=202612290107",
+    "./looks.js": "./looks.js?v=202612290107",
+    "./player_scan.js": "./player_scan.js?v=202612290107",
+    "./point_end.js": "./point_end.js?v=202612290107",
+    "./point_finder.js": "./point_finder.js?v=202612290107",
+    "./replay.js": "./replay.js?v=202612290107",
+    "./solver.js": "./solver.js?v=202612290107",
+    "./subs.js": "./subs.js?v=202612290107"
   }
 }</script>
-<script type="module" src="lab.js?v=202612290042"></script>
+<script type="module" src="lab.js?v=202612290107"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -117,6 +117,27 @@
       <p id="review-wait" class="muted">Waiting for a recording (step 2, or open one in step 1).</p>
     </li>
   </ol>
+
+  <details id="find" class="lab-step lab-find" open>
+    <summary>Find the points <span class="muted">instead of marking each one in the site</span></summary>
+    <p class="muted">Looks over the whole panorama for where everyone stands: a point starts as both lined-up teams go, and ends
+      as the sidelines come onto the field after the goal. A few minutes for a whole game. The points export only has to have
+      the field; points in it are left as they are.</p>
+    <p class="lab-row">
+      <button id="find-go" class="primary" disabled>Suggest points</button>
+      <progress id="find-bar" max="1" value="0" hidden></progress>
+      <span id="find-state" class="muted" role="status"></span>
+    </p>
+    <div id="find-results" hidden>
+      <div>
+        <p class="lab-row"><button id="find-add">Add to the points</button>
+          <button id="find-save" hidden>Save points file</button>
+          <span id="find-summary" class="muted"></span></p>
+        <ol id="find-list"></ol>
+      </div>
+      <video id="find-video" controls muted hidden></video>
+    </div>
+  </details>
 
   <div class="lab-layout" id="workspace" hidden>
     <div class="lab-view">

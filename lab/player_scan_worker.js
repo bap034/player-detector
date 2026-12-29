@@ -2,7 +2,7 @@
 // In: {id, bitmap, areas}. Out: {type: 'ready', backend}, then {type: 'found', id, boxes} for each, or {type: 'error', message}.
 
 // Load the finder at this worker's own version (?v=...): the page's import map doesn't reach workers.
-const finder = import(`./person_detector.js${self.location.search}`);
+const finder = import(`../src/person_detector.js${self.location.search}`);
 
 finder.then(({loadDetector}) => loadDetector()).then(
   ({backend}) => self.postMessage({type: 'ready', backend}),

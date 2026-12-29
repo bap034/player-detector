@@ -16,6 +16,7 @@ import {checkOf, doubled, progress, whileMarking} from './checks.js';
 import {createSolver, nextCheck, solved} from './solver.js';
 import {breaks, changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, playing, subOff, subOn, removeOff, removeOn} from './subs.js';
 import {KIND, ON_FIELD, replay, withTeams, autoStart, switchTeam} from './replay.js';
+import {createFindView} from './find_view.js';
 import {isChecked, lessonFrom, sameGame, shirtsFrom, suggestStart} from './earlier.js';
 
 const $ = id => document.getElementById(id);
@@ -29,6 +30,7 @@ const lab = {
   doc: null, panorama: null, stage: null, games: [], names: new Map(),
   pointsData: null, pointsHandle: null, rec: null, teamed: null, tracked: null, result: null, base: null, options: {},
   index: 0, selected: null, recording: null, rereading: null, solver: null, solving: null, playing: null, recHandle: null,
+  finder: null,  // Find the points (find_view.js)
   earlier: [],   // points to learn from, {rec, name, lesson: null until it's worked out, failed}
 };
 
@@ -292,7 +294,7 @@ function fillPoints() {
   const points = lab.doc.points.slice().sort((a, b) => a.start_s - b.start_s);
   $('point').innerHTML = points.map((point, i) => {
     const line = point.line?.frames?.length ? ' · line placed' : '';
-    return `<option value="${point.id}">Point ${i + 1}: ${clock(point.start_s)}–${clock(pointEnd(point))}${line}</option>`;
+    return `<option value="${point.id}">Point ${i + 1}: ${clock(point.start_s)}–${Number.isFinite(pointEnd(point)) ? clock(pointEnd(point)) : 'open'}${line}</option>`;
   }).join('');
 }
 
@@ -310,7 +312,8 @@ function fitNow() {
 
 function updateButtons() {
   const canRecord = !!(lab.doc && lab.panorama);
-  $('record').disabled = (!canRecord && !lab.recording) || !!lab.rereading;
+  lab.finder?.refresh();
+  $('record').disabled = (!canRecord && !lab.recording) || !!lab.rereading || !!lab.finder?.running();
   $('save-recording').disabled = !lab.rec || lab.rereading;
   const oldReads = !!lab.rec && (!hasShirts(lab.rec) || !hasLooks(lab.rec));
   $('reread').hidden = !oldReads && !lab.rereading;
@@ -330,6 +333,36 @@ function updateButtons() {
     say('record-state', need.length ? `Open ${need.join(' and ')} first (step 1).` : 'Pick a point and record it.');
   }
 }
+
+// ---- finding the points (find_view.js)
+
+lab.finder = createFindView({
+  files() {
+    if (!lab.panorama || !lab.doc) return null;
+    try {
+      return {panorama: lab.panorama, doc: lab.doc, fit: fitNow(), size: lab.doc.field.size};
+    } catch {
+      return null;   // corners that don't fit
+    }
+  },
+  busy: () => !!(lab.recording || lab.rereading),
+  onRun: () => updateButtons(),
+  onAdd(doc) {
+    const picked = $('point').value;
+    lab.doc = doc;
+    // what the site put in the file beside the points (the stats' lines, say) stays
+    const data = M.toExport(doc), before = lab.pointsData;
+    lab.pointsData = {...before, ...data, field: before.field,
+      points: data.points.map(point => ({...before.points.find(old => old.start_s === point.start_s), ...point}))};
+    fillPoints();
+    if (picked) $('point').value = picked;
+    updateButtons();
+    render();
+  },
+  // a file of its own: the one opened keeps what it had
+  save: () => download(JSON.stringify(lab.pointsData, null, 2), `${(opened.points ?? 'points.json').replace(/\.json$/i, '')}-suggested.json`),
+});
+updateButtons();
 
 // ---- recording a point
 

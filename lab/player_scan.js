@@ -4,8 +4,8 @@
 //
 // The player finder takes a fifth of a second a look, so LANES of them work side by side, each a worker with a video
 // of its own to read from: with three, about twice as fast as one.
-import * as F from './field_calibration.js';
-import {onField, searchAreas} from './line_placement.js';
+import * as F from '../src/field_calibration.js';
+import {onField, searchAreas} from '../src/line_placement.js';
 import {STEP, countLook, fineTimes} from './point_finder.js';
 
 const LANES = 3;

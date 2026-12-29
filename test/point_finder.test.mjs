@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STEP, countLook, fineTimes, findEnd, findPulls, startFor} from '../src/point_finder.js';
+import * as M from '../src/points_model.js';
+import {STEP, addSuggested, countLook, fineTimes, findEnd, findPulls, startFor, suggestPoints} from '../lab/point_finder.js';
 
 const size = {length: 110, width: 40, endzone: 20};
 // what a look shows: [left line, right line, middle, on the field]
@@ -65,4 +66,16 @@ test('halftime, with people about, leaves the end at the goal, to be checked', (
 
 test('the last point, with no line-up after it, is to be checked', () => {
   assert.equal(findEnd(looks([8, LINED], [60, PLAY], [40, CROWD]), 0.5, 1e9).check, true);
+});
+
+test('points found are added beside those marked, which stay as they are', () => {
+  const found = suggestPoints({looks: looks(...point, ...point, [8, LINED], [40, PLAY]), fine: [], duration_s: 304});
+  assert.deepEqual(found.map(p => [p.start_s, p.end_s, p.check]), [[0.5, 68, false], [128.5, 196, false], [256.5, null, true]]);
+  let doc = M.startPoint(M.createDocument(), 131);
+  doc = M.setPointTimes(doc, doc.points[0].id, {end_s: 190});
+  const {points} = M.fromExport(M.toExport(addSuggested(doc, found)));
+  assert.deepEqual(points.map(p => [p.start_s, p.end_s, p.note]), [[0.5, 68, ''], [131, 190, ''], [256.5, null, 'check the end']]);
+  assert.ok(points.every(p => !p.end_estimated));
+  // one that starts inside a point already marked isn't added
+  assert.equal(addSuggested(M.setPointTimes(doc, doc.points[0].id, {end_s: 270}), found).points.length, 2);
 });
