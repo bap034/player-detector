@@ -74,7 +74,32 @@ length), since the video itself is never saved:
 - If the open video's name or size differs from the one the points were marked on, the page asks before
   using them.
 
-## Step 1b: let it suggest the pulls
+## Step 1b: let it suggest the points
+
+**Suggest points** finds each point's start *and* end from where everyone stands. It needs the panorama open and the
+field marked on it (both in Setup). About four minutes for a 90-minute game on a recent Mac in Chrome; the player
+finder runs on this computer, and only how many people stood where is kept, in this browser.
+
+- **Start**: both teams stand on their goal lines with nobody in between, then run. A point starts about 4 s before
+  they go.
+- **End**: the sidelines come onto the field after a goal, so about 20 people become 40. The point ends as they
+  arrive, usually 2 to 5 s after the goal, so the score isn't cut off; press `g` at the goal to set it exactly.
+- **A crowd that play goes on after** (32 s or more without a crowd or a new line-up) was a stoppage, such as an injury or a
+  timeout, and the point ends at the next one. It doesn't say which kind it was.
+- **Check the end** shows under a point when it took more than 100 s to line up again, or nobody did: a stoppage,
+  halftime, or the last point. Each time listed is a moment people came on: click it to go there, or **Goal** to end
+  the point there. It goes away once the end is set.
+- **Add all** adds a point at every suggestion still to check, in one step (`z` takes it back). Points you marked
+  yourself are left alone.
+
+Checked on a full game (27 points): every pull, no false ones, every start within 1.5 s and every end 1.5 to 5.5 s
+after the marked goal. On 16 minutes of another: all 6 pulls (and one more after the last mark), and 4 of 5 goals; at the fifth the crowd
+came on 24 s before the mark, which is probably late. The rules were set on the first game, so expect other games to do a little worse.
+
+Without a panorama, use **Suggest pulls**, below. The list shows whichever was run last.
+
+### From the camera alone
+
 
 **Suggest pulls** reads the video's frames on this computer and lists the moments that look like a pull.
 It decodes the frames directly in a background worker (WebCodecs) instead of playing the video, so it is
@@ -559,6 +584,9 @@ who, and tying the stats' moments to where they happened.
   `models/yolox_s.onnx`, with ONNX Runtime Web from jsDelivr). `src/line_placement.js` (pure: who stands on the
   field, where in yards, which team, who followed whom to the next moment) and `src/line_dialog.js`: the Place the line dialog. `models/README.md`
   says where the model comes from and its licence (Apache-2.0).
+- `src/point_finder.js`: pulls, goals and stoppages from how many people stand where. Pure functions, no DOM.
+- `src/player_scan.js`: looks the panorama over for `point_finder.js`, three videos side by side, each with a
+  `src/player_scan_worker.js` finding the people.
 - `src/pull_detector.js`: camera-pan measurement, pull suggestions and estimated ends. Pure functions, no DOM.
 - `src/decode_scanner.js` + `src/decode_scan_worker.js`: the scan. Reads the MP4's frame table
   (`src/mp4_demux.js`, pure), decodes every frame with WebCodecs in a worker and analyzes one every 0.1 s.

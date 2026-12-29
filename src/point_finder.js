@@ -1,0 +1,102 @@
+// Points from where everyone stands: pure functions, no DOM.
+//
+// Before a pull the receiving team stands on its goal line and the pulling team steps up to its own, with nobody
+// in between; at the pull both run. At a goal the sidelines come onto the field, about 20 people becoming 40. Between
+// a goal and the next pull there is always a line-up, so a crowd that play goes on after without one was a stoppage
+// (an injury, a timeout). The rules were set on one Veo game (27 points: every pull, no false ones, every goal within
+// a few seconds) and then tried on the start of another (all 6 pulls, 4 of 5 goals: at the fifth the crowd came 24 s
+// before the marked goal). Like any suggestion, for a person to check.
+//
+// A look is [t, left, right, middle, all]: how many people stand at each goal line, between the lines, and on the
+// field altogether (see countLook). Looks come every STEP seconds; `fine` ones, closer together, place the times.
+
+export const STEP = 4;   // seconds between looks over the whole game (2 finds the same, in twice the time)
+
+const LINE = 5;          // people at a goal line that count as lined up
+const CLEAR = 1;         // people in the middle that still count as nobody
+const RUNNING = 7;       // people in the middle once the pull is off
+const WITHIN = 12;       // s after the last still look that they must be running, and that a crowd must not follow
+const APART = 20;        // s: line-ups closer than this are one
+const CROWD = 28;        // people on the field that count as a crowd: both lines are 14, and observers
+const PLAY = 32;         // s of play after a crowd that make it a stoppage (measured: 48 or more; between points under 20)
+const PLAYERS = 18;      // people on the field at most while it's play: 14 players and up to 4 observers
+const SLOW = 100;        // s from a crowd to the next line-up from which the end is worth checking (usually 50 to 80)
+const LEAD = 3.5;        // s before the last still look that a point starts: they stand still, about to go
+
+/** How many people stand where, of [{x, y, score}] in field yards: [left line, right line, middle, on the field]. */
+export function countLook(people, size, sure = 0.3) {
+  const {length, width, endzone} = size;
+  const here = people.filter(p => (p.score ?? 1) >= sure && p.y >= 0 && p.y <= width);
+  const between = (from, to) => here.filter(p => p.x >= from && p.x <= to).length;
+  return [between(endzone - 4, endzone + 2.5), between(length - endzone - 2.5, length - endzone + 4),
+    between(endzone + 5, length - endzone - 5), between(-3, length + 3)];
+}
+
+const linedUp = ([, left, right, middle]) => Math.max(left, right) >= LINE && middle <= CLEAR;
+
+/** The last look before each pull at which they still stood, in time order. */
+export function findPulls(looks, fine = []) {
+  const pulls = [];
+  looks.forEach((look, i) => {
+    if (!linedUp(look)) return;
+    const t = look[0], next = [];
+    for (let k = i + 1; k < looks.length && looks[k][0] <= t + WITHIN; k++) next.push(looks[k]);
+    if (!next.some(after => after[3] >= RUNNING)) return;
+    if (next.some(after => after[4] >= CROWD)) return;   // a pile-up at the line just before a goal
+    if (pulls.length && t - pulls.at(-1) < APART) pulls[pulls.length - 1] = t;
+    else pulls.push(t);
+  });
+  return pulls.map(t => fine.filter(look => look[0] > t && look[0] < t + STEP && linedUp(look)).at(-1)?.[0] ?? t);
+}
+
+/** When a point starts, for the last look they stood still. */
+export const startFor = pull => Math.max(0, pull - LEAD);
+
+/** The crowds that came onto the field from one time to another: when each did. */
+function crowds(looks, from, to) {
+  const here = looks.filter(look => look[0] >= from && look[0] < to);
+  return here.filter((look, i) => look[4] >= CROWD && here[i + 1]?.[4] >= CROWD && !(here[i - 1]?.[4] >= CROWD)).map(look => look[0]);
+}
+
+/**
+ * How a point starting at start_s ends, with the next one at next_s: {end_s, check, others: [time]}, or null with no
+ * crowd seen. check: the end is worth a look, as it took long to line up again (a stoppage, halftime or a long break) or
+ * nobody did (the last point); others: the other times it may have been, stoppages included.
+ */
+export function findEnd(looks, start_s, next_s, fine = []) {
+  const from = start_s + LEAD + 6;
+  const found = crowds(looks, from, next_s);
+  if (!found.length) return null;
+  // stretches of play after the first crowd
+  const play = [];
+  let since = null, last = null;
+  for (const look of looks) {
+    if (look[0] <= found[0] || look[0] >= next_s) continue;
+    if (look[3] >= RUNNING && look[4] <= PLAYERS) {
+      since ??= look[0];
+      last = look[0];
+      if (last - since >= PLAY && play.at(-1) !== since) play.push(since);
+    } else since = null;
+  }
+  const end = found.find(t => !play.some(began => began >= t)) ?? found.at(-1);
+  // a pull that never got away isn't a line-up: only the stillness counts here
+  const lineUp = looks.find(look => look[0] > found[0] && look[0] <= next_s + LEAD + STEP && linedUp(look))?.[0];
+  const place = t => {
+    // Ending as they arrive, not at a guess of the goal before it: a point cut short loses the score, one that runs on doesn't.
+    const first = fine.find(look => look[0] > t - STEP && look[0] < t && look[4] >= CROWD)?.[0] ?? t;
+    return Math.max(start_s + 1, first);
+  };
+  const times = found.map(place);
+  return {end_s: place(end), check: lineUp == null || lineUp - found[0] > SLOW, others: times.filter(t => t !== place(end)).slice(0, 4)};
+}
+
+/** The times between the looks that are worth looking at too: just after each pull's last still look, and before each crowd. */
+export function fineTimes(looks) {
+  const pulls = findPulls(looks), times = new Set();
+  const add = (from, to, step) => { for (let t = from + step; t < to - 1e-6; t += step) times.add(Math.round(t * 1000) / 1000); };
+  pulls.forEach((t, i) => {
+    add(t, t + STEP, 0.5);
+    for (const crowd of crowds(looks, t + 6, pulls[i + 1] ?? Infinity).slice(0, 4)) add(crowd - STEP, crowd, 1);
+  });
+  return [...times].sort((a, b) => a - b);
+}

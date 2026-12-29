@@ -4,6 +4,8 @@ import * as M from './points_model.js';
 import {suggestPulls, estimateEnd} from './pull_detector.js';
 import {scanVideo} from './scanner.js';
 import {decodeScan} from './decode_scanner.js';
+import {scanPlayers} from './player_scan.js';
+import {findEnd, findPulls, startFor} from './point_finder.js';
 import * as S from './stats_import.js';
 import {readMovie} from './mp4_demux.js';
 import {planClip, writeClip, clipBytes} from './mp4_clip.js';
@@ -28,6 +30,7 @@ let storageKey = null;
 let objectUrl = null;
 let videoFile = null;   // the open video's File: the decode scan reads it in place
 let scan = null;            // {pan, duration_s, dismissed: [time_s]} for the open video, or null
+let found = null;           // where everyone stood through the open video: {looks, fine, duration_s, dismissed: [time_s]}, or null
 let scanAbort = null;
 const SUGGESTION_MATCH_SECONDS = 10;  // a point starting this close to a suggestion has handled it
 const MIN_COVERAGE = 0.8;              // below this share of measured seconds, warn that pulls may be missing
@@ -148,8 +151,9 @@ function openVideo(file) {
         (restored?.points.length ? ` (replacing ${restored.points.length} saved here; z to undo)` : '');
     }
     scan = loadScan();
+    found = loadFound();
     refitEnds();   // saved estimates may predate a change in how ends are estimated
-    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-clips', 'suggest', 'review']) $(id).disabled = false;
+    for (const id of ['mark-pull', 'mark-goal', 'export-json', 'export-clips', 'suggest', 'suggest-points', 'review']) $(id).disabled = false;
     panoramaFile = null;   // a panorama goes with one game video
     render();
     adoptStatsColors();
@@ -202,6 +206,61 @@ function changeRate(direction) {
 // ---- marking ----
 
 // ---- pull suggestions ----
+// From the camera's swings (`scan`, on the game video) or from where everyone stands (`found`, on the panorama, which
+// gives the ends too): whichever was looked for last.
+
+const byPlayers = () => Boolean(found && !(scan?.scannedAt > found.scannedAt));
+
+function loadFound() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`${storageKey}:players`) ?? 'null');
+    return Array.isArray(saved?.looks) ? {...saved, fine: saved.fine ?? [], dismissed: saved.dismissed ?? []} : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveFound() {
+  if (!storageKey || !found) return;
+  try {
+    localStorage.setItem(`${storageKey}:players`, JSON.stringify(found));
+  } catch {
+    // as with the camera scan, losing it only means looking again
+  }
+}
+
+let suggestedCache = null;
+/** The suggested pulls, [{time_s, why}], from whichever looked last. */
+function suggestedPulls() {
+  const from = byPlayers() ? found : scan;
+  if (!from) return [];
+  const looks = from.looks ?? from.pan;
+  if (suggestedCache?.looks !== looks) {
+    suggestedCache = {looks, pulls: byPlayers() ? findPulls(found.looks, found.fine).map(pull => ({time_s: startFor(pull), why: 'both teams lined up'}))
+      : suggestPulls(scan.pan).map(({time_s, strength}) => ({time_s, why: `camera pan ×${strength}`}))};
+  }
+  return suggestedCache.pulls;
+}
+
+const dismissedTimes = () => (byPlayers() ? found : scan)?.dismissed ?? [];
+
+function setDismissed(times) {
+  if (byPlayers()) {
+    found = {...found, dismissed: times};
+    saveFound();
+  } else {
+    scan = {...scan, dismissed: times};
+    saveScan();
+  }
+}
+
+/** How a point nobody marked the end of ends, going by the players (see findEnd), or null. */
+function endByPlayers(point) {
+  if (!byPlayers() || !point.end_estimated) return null;
+  const next = Math.min(found.duration_s, ...doc.points.map(other => other.start_s).filter(t => t > point.start_s),
+    ...pullsAhead(doc).filter(t => t > point.start_s));
+  return findEnd(found.looks, point.start_s, next, found.fine);
+}
 
 function scanKey() {
   return storageKey && `${storageKey}:scan`;
@@ -230,9 +289,9 @@ function saveScan() {
  * marked end): where an estimated end goes. A rough guess for now: a long throw can look like a pull.
  */
 function pullsAhead(document) {
-  if (!scan) return [];
-  return suggestPulls(scan.pan).map(suggestion => suggestion.time_s).filter(time => {
-    if (scan.dismissed.includes(time)) return false;
+  const dismissed = dismissedTimes();
+  return suggestedPulls().map(suggestion => suggestion.time_s).filter(time => {
+    if (dismissed.includes(time)) return false;
     if (document.points.some(point => Math.abs(point.start_s - time) <= SUGGESTION_MATCH_SECONDS)) return false;
     const inside = M.pointAt(document, time);
     return !(inside && inside.end_s !== null && !inside.end_estimated && time < inside.end_s);
@@ -241,6 +300,10 @@ function pullsAhead(document) {
 
 /** Estimated ends moved to the next pull (see M.fitEstimatedEnds). */
 function fitEnds(document) {
+  if (byPlayers()) {
+    return M.fitEstimatedEnds(document, pullsAhead(document),
+      (start, next) => findEnd(found.looks, start, next, found.fine)?.end_s ?? next, video.duration || found.duration_s || null);
+  }
   if (!scan) return M.fitEstimatedEnds(document, pullsAhead(document));
   // After the last pull, the video's end stands in for the next one.
   return M.fitEstimatedEnds(document, pullsAhead(document),
@@ -257,8 +320,8 @@ function refitEnds() {
 
 /** Suggestions with what has become of each: open, marked (a point starts near it), inside, dismissed. */
 function suggestionStates() {
-  if (!scan) return [];
-  return suggestPulls(scan.pan).map(suggestion => {
+  const dismissed = dismissedTimes();
+  return suggestedPulls().map(suggestion => {
     const time = suggestion.time_s;
     const marked = doc.points.find(point => Math.abs(point.start_s - time) <= SUGGESTION_MATCH_SECONDS);
     if (marked) return {...suggestion, state: 'marked', point: marked};
@@ -266,7 +329,7 @@ function suggestionStates() {
     if (inside && inside.end_s !== null && !inside.end_estimated && time < inside.end_s) {
       return {...suggestion, state: 'inside', point: inside};
     }
-    if (scan.dismissed.includes(time)) return {...suggestion, state: 'dismissed'};
+    if (dismissed.includes(time)) return {...suggestion, state: 'dismissed'};
     return {...suggestion, state: 'open'};
   });
 }
@@ -321,7 +384,7 @@ async function runScan() {
   const signal = scanAbort.signal;
   $('scan').hidden = false;
   $('scan-preview').hidden = true;
-  $('suggest').disabled = true;
+  $('suggest').disabled = $('suggest-points').disabled = true;
   showProgress(0, 'Starting…');
   renderSuggestions();
   const started = performance.now();
@@ -381,9 +444,65 @@ async function runScan() {
   } finally {
     scanAbort = null;
     $('scan').hidden = true;
-    $('suggest').disabled = false;
+    $('suggest').disabled = $('suggest-points').disabled = false;
     render();
   }
+}
+
+/** Why points can't be found from the players yet, or '' when they can. */
+function playersBlocker() {
+  if (!video.duration) return 'Open the game video first';
+  if (!panoramaOpen()) return 'Open the panorama first (in Setup): points are found from where everyone stands on it';
+  const fit = fieldFit();
+  if (!fit) return 'Mark the field on the panorama first (in Setup)';
+  if (fit.error) return 'The field\'s corners don\'t fit yet: check them in Setup';
+  return '';
+}
+
+/** Finds the points, starts and ends, from where everyone stands through the panorama. */
+async function runPlayerScan() {
+  if (scanAbort) return;
+  const blocked = playersBlocker();
+  if (blocked) return say(blocked, {error: true});
+  scanAbort = new AbortController();
+  $('scan').hidden = false;
+  $('scan-preview').hidden = true;
+  $('suggest').disabled = $('suggest-points').disabled = true;
+  showProgress(0, 'Loading the player finder…');
+  renderSuggestions();
+  try {
+    const result = await scanPlayers(panoramaFile, {
+      fit: fieldFit().fit, size: fieldSize().size, signal: scanAbort.signal,
+      onProgress: (fraction, {secondsLeft, closer, backend}) => showProgress(fraction,
+        (closer ? 'A closer look at the pulls and goals' : `${Math.round(fraction * 100)}% of the game looked over`) + timeLeft(secondsLeft),
+        backend === 'webgpu' ? '' : 'This browser can\'t use the graphics chip for this, so it will be very slow. Chrome is much faster; or use Suggest pulls.'),
+    });
+    found = {looks: result.looks, fine: result.fine, duration_s: result.duration_s, scannedAt: new Date().toISOString(), dismissed: []};
+    saveFound();
+    refitEnds();
+    const items = suggestionStates(), open = items.filter(item => item.state === 'open').length;
+    say(`Looked the game over in ${M.formatTime(result.wall_s)}: ${items.length} point(s) found, ${open} not marked yet`);
+  } catch (problem) {
+    say(problem.name === 'AbortError' ? 'Scan cancelled' : `Couldn't find points: ${problem.message}`, {error: problem.name !== 'AbortError'});
+  } finally {
+    scanAbort = null;
+    $('scan').hidden = true;
+    $('suggest').disabled = $('suggest-points').disabled = false;
+    render();
+  }
+}
+
+/** Adds a point at every suggestion still open, in one step. */
+function acceptAll() {
+  attempt(() => {
+    const open = suggestionStates().filter(item => item.state === 'open');
+    let next = doc;
+    for (const {time_s} of open) next = M.startPoint(next, time_s, {estimateEnd: true});
+    selectedId = null;
+    commit(next);
+    const check = doc.points.filter(point => endByPlayers(point)?.check).length;
+    say(`${open.length} point(s) added` + (check ? `. Check the end of ${check} of them, tagged in the list` : ''));
+  });
 }
 
 /**
@@ -414,8 +533,7 @@ function goToNextSuggestion(time) {
 
 /** Dismisses a suggestion and goes on to the next one still open (2 s before it, as clicking its time does). */
 function dismissSuggestion(time) {
-  scan = {...scan, dismissed: [...scan.dismissed, time]};
-  saveScan();
+  setDismissed([...dismissedTimes(), time]);
   refitEnds();
   render();
   say(`Dismissed ${M.formatTime(time)}. ${goToNextSuggestion(time)}`);
@@ -423,8 +541,7 @@ function dismissSuggestion(time) {
 
 /** Undoes a dismissal (a false one): the suggestion is open again, and the video goes to it. */
 function restoreSuggestion(time) {
-  scan = {...scan, dismissed: scan.dismissed.filter(dismissed => dismissed !== time)};
-  saveScan();
+  setDismissed(dismissedTimes().filter(dismissed => dismissed !== time));
   refitEnds();
   seek(time - 2);
   render();
@@ -451,14 +568,21 @@ function renderSuggestions() {
   const list = $('suggestions');
   list.replaceChildren();
   const items = suggestionStates();
-  $('suggest').textContent = scan ? 'Scan again' : 'Suggest pulls';
-  $('suggest-help').hidden = Boolean(scan) && !scanAbort;
-  if (!scan) {
+  const players = byPlayers(), any = players || Boolean(scan), blocked = playersBlocker();
+  $('suggest-points').textContent = found ? 'Suggest points again' : 'Suggest points';
+  $('suggest-points').classList.toggle('blocked', Boolean(blocked));
+  $('suggest-points').title = blocked || 'Find each point\'s start and end from where everyone stands on the panorama';
+  $('suggest').textContent = scan ? 'Suggest pulls again' : 'Suggest pulls';
+  $('suggest-help').hidden = any && !scanAbort;
+  $('suggest-all').hidden = true;
+  if (!any) {
     $('suggest-summary').textContent = scanAbort ? 'Scanning…' : '';
     return;
   }
   const open = items.filter(item => item.state === 'open').length;
-  const partial = scan.coverage !== undefined && scan.coverage < MIN_COVERAGE ? ` · only ${Math.round(scan.coverage * 100)}% checked` : '';
+  $('suggest-all').hidden = Boolean(scanAbort) || !players || open < 2;
+  $('suggest-all').textContent = `Add all ${open}`;
+  const partial = !players && scan.coverage !== undefined && scan.coverage < MIN_COVERAGE ? ` · only ${Math.round(scan.coverage * 100)}% checked` : '';
   $('suggest-summary').textContent = scanAbort ? 'Scanning…' : `${items.length} found · ${open} to check${partial}`;
   for (const item of items) {
     const row = document.createElement('li');
@@ -472,9 +596,9 @@ function renderSuggestions() {
     const why = document.createElement('span');
     why.className = 'why';
     const number = item.point ? M.pointNumber(doc, item.point.id) : null;
-    why.textContent = item.state === 'open' ? `camera pan ×${item.strength}`
+    why.textContent = item.state === 'open' ? item.why
       : item.state === 'marked' ? `marked: point ${number}`
-      : item.state === 'inside' ? `inside point ${number} (a long throw?)`
+      : item.state === 'inside' ? `inside point ${number}${players ? '' : ' (a long throw?)'}`
       : 'dismissed';
     row.append(when, why);
     if (item.state === 'open') {
@@ -1284,7 +1408,7 @@ function renderList() {
       if (cellTimes[column] !== null) {
         cell.className = 'time';
         cell.title = column === 2 && guess
-          ? 'Estimated: about half a minute after the camera last followed play. Press g at the goal to set it'
+          ? `Estimated: ${byPlayers() ? 'as the sidelines came onto the field' : 'about half a minute after the camera last followed play'}. Press g at the goal to set it`
           : `Go to ${column === 1 ? 'start' : 'end'}`;
         cell.addEventListener('click', event => {
           event.stopPropagation();
@@ -1315,7 +1439,47 @@ function renderList() {
     row.addEventListener('click', () => select(point.id));
     body.append(row);
     if (link) body.append(lineRow(point, link, row.className));
+    const ended = endByPlayers(point);
+    if (ended?.check) body.append(endRow(point, ended, row.className));
   });
+}
+
+/**
+ * The row under a point whose end is worth a look (a stoppage, a long break, the last point): each moment people came
+ * onto the field, to go to, and to take as the goal. Gone once the end is set, here or with g.
+ */
+function endRow(point, {end_s, others}, className) {
+  const row = document.createElement('tr');
+  row.className = `line check-end ${className}`;
+  const cell = document.createElement('td');
+  cell.colSpan = 6;
+  const text = document.createElement('span');
+  text.textContent = 'Check the end:';
+  text.title = 'People came onto the field here. It took long to line up again after it, or nobody did: a stoppage, a long break, or the last point';
+  cell.append(text);
+  for (const time of [end_s, ...others].sort((a, b) => a - b)) {
+    const choice = document.createElement('span');
+    choice.className = 'end-choice' + (time === end_s ? ' suggested' : '');
+    const go = document.createElement('button');
+    go.textContent = M.formatTime(time);
+    go.title = `Go to a few seconds before${time === end_s ? ' (the end suggested)' : ''}`;
+    const set = document.createElement('button');
+    set.textContent = 'Goal';
+    set.title = `The point ends at ${M.formatTime(time)}`;
+    go.addEventListener('click', event => {
+      event.stopPropagation();
+      select(point.id, {seekTo: false});
+      seek(time - 5);
+    });
+    set.addEventListener('click', event => {
+      event.stopPropagation();
+      attempt(() => commit(M.setPointTimes(doc, point.id, {end_s: time}), `Point ${M.pointNumber(doc, point.id)} ends at ${M.formatTime(time)}`));
+    });
+    choice.append(go, set);
+    cell.append(' ', choice);
+  }
+  row.append(cell);
+  return row;
 }
 
 /** The row under a point with its line, O/D and score from the stats. */
@@ -1741,6 +1905,8 @@ $('stats-forget').addEventListener('click', forgetStats);
 $('mark-moment').addEventListener('click', markMoment);
 $('mark-pull').addEventListener('click', markPull);
 $('suggest').addEventListener('click', runScan);
+$('suggest-points').addEventListener('click', runPlayerScan);
+$('suggest-all').addEventListener('click', acceptAll);
 $('scan-cancel').addEventListener('click', () => scanAbort?.abort());
 $('mark-goal').addEventListener('click', markGoal);
 $('setup-open').addEventListener('click', openSetup);

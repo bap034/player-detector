@@ -135,7 +135,13 @@ aside { width: 430px; border-left: 1px solid var(--line); padding: 10px; overflo
 .actions { display: flex; gap: 8px; }
 .actions button { flex: 1; padding: 9px; }
 #suggest-box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-.suggest-head { display: flex; align-items: center; gap: 10px; }
+.suggest-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+#suggest-points.blocked { opacity: .55; }
+.end-choice { display: inline-flex; white-space: nowrap; margin: 2px 4px 2px 0; }
+.end-choice button { padding: 1px 6px; font-size: 12px; }
+.end-choice button:first-child { border-radius: 4px 0 0 4px; }
+.end-choice button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+.end-choice.suggested button:first-child { color: var(--accent); font-weight: 600; }
 select { background: #0f1216; color: var(--text); border: 1px solid #3a4352; border-radius: 4px; padding: 2px 4px; font: inherit; }
 #suggest-help { font-size: 11px; font-style: italic; margin: 8px 0 0; }
 #scan { display: flex; gap: 10px; margin-top: 8px; align-items: flex-start; }
@@ -200,6 +206,7 @@ dialog td { padding: 3px 10px 3px 0; }
 #stats-points li.done { opacity: .55; }
 #points tr:has(+ tr.line) td { border-bottom: none; }
 #points tr.line td { font-size: 12px; color: #b8c2cf; padding: 0 4px 4px 22px; white-space: normal; }
+#points tr.line.check-end td { color: #f0a050; }
 #points tr.line.current td:first-child { box-shadow: inset 3px 0 var(--accent); color: #b8c2cf; font-weight: 400; }
 #points .place-line { font-size: 11px; padding: 1px 7px; margin-left: 4px; white-space: nowrap; }
 #points .place-line.done { border-color: var(--valid, #3fb27f); color: var(--valid, #3fb27f); }
