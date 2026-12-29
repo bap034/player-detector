@@ -42,7 +42,7 @@ export function createJoinedStage({stage, canvas, file, fit, size: field, at_s =
   let drag = null, glide = 0;
   const api = {
     joined: true, video, frameReady: false, view: {scale: 1, x: 0, y: 0}, seek, fitView, show, draw, close, size, boxIn,
-    toScreen: (u, v) => { const at = pixelToView(fit, u, v); return toScreen(at); },
+    refresh, toScreen: (u, v) => { const at = pixelToView(fit, u, v); return toScreen(at); },
     boxOf(b) { const at = boxIn(b); return {...toScreen(at), w: at.w * api.view.scale, h: at.h * api.view.scale}; },
     drawLines,
   };
@@ -58,13 +58,16 @@ export function createJoinedStage({stage, canvas, file, fit, size: field, at_s =
   video.muted = true;
   video.preload = 'auto';
   on(video, 'loadedmetadata', () => seek(at_s(video.duration)), {once: true});
-  on(video, 'seeked', () => {
+  on(video, 'seeked', refresh);
+  on(joiner.canvas, 'webglcontextlost', onLost);
+  video.src = url;
+
+  /** The frame the video is at now: after a seek, or again and again by whoever plays it. */
+  function refresh() {
     joiner.frame(video);
     api.frameReady = true;
     draw();
-  });
-  on(joiner.canvas, 'webglcontextlost', onLost);
-  video.src = url;
+  }
 
   function seek(seconds) {
     const limit = Number.isFinite(video.duration) ? video.duration - 0.05 : Infinity;

@@ -34,6 +34,13 @@ test('lining up and not pulling, or a pile-up at the line just before a goal, is
   assert.deepEqual(findPulls(looks([40, PLAY], [8, LINED], [40, CROWD])), []);
 });
 
+test('players bunched at one goal line in the middle of a point are no pull', () => {
+  const bunched = [7, 0, 1, 15], coarse = looks([20, PLAY], [12, bunched], [40, PLAY]);
+  const closer = what => fineTimes(coarse).map(t => [t, ...(t < 30 ? what : PLAY)]);
+  assert.deepEqual(findPulls(coarse, closer(bunched)), []);
+  assert.deepEqual(findPulls(coarse, closer([7, 6, 0, 14])), [29.5]);   // the others stepped up at the last moment
+});
+
 test('closer looks place the pull and the goal', () => {
   const coarse = looks(...point, ...point), times = fineTimes(coarse);
   assert.ok(times.includes(4.5) && times.includes(7.5) && times.includes(65) && times.includes(67) && !times.includes(8));

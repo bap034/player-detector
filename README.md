@@ -365,16 +365,18 @@ four minutes in Chrome on a recent Mac. Only how many people stood where is kept
   the next one.
 - **Check the end** shows when it took more than 100 s to line up again, or nobody did: a stoppage, halftime, or the
   last point. Each time is a moment people came on: click it to see it, or **Goal** to end the point there.
-- **Review**: the panorama beside the list plays each point's pull and goal (**▶ Start**, **▶ End**, or click a time).
-  **✓ Looks right** confirms it and plays the next one; **✕ Not a point** leaves it out; **Starts here** and **Ends here** move it to the
-  moment on screen. What's been checked is kept, so it can be done in parts.
+- **Review**: beside the list, both lenses joined in one picture (scroll to zoom, drag to move). Each point plays up to its end
+  and stops there; `←` `→` step ¼ s (with `⇧` 1 s), `J` `L` 5 s, `space` plays, `X` ends the point at the moment on screen,
+  `enter` confirms it and goes on to the next one's goal, `S` plays the pull. **✕ Not a point** leaves it out. What's been checked is
+  kept, so it can be done in parts. A second or two too late does no harm to the tracking (measured on 3 points, with ends up to
+  25 s late); too early loses the score.
 - **Add to the points** puts them in step 2's list, leaving points already in the file as they are. **Save points
   file** downloads a new file with them, to open here again or to import in the site.
 
 Checked on a full game (27 points): every pull, no false ones, every start within 1.5 s and every end from 0.3 s
-before the marked goal to 3.5 s after. On 16 minutes of another: all 6 pulls (and one more after the last mark), and 4 of 5 goals; at
-the fifth the crowd came on 24 s before the mark, which is probably late. The rules were set on the first game, so expect other
-games to do a little worse.
+before the marked goal to 3.5 s after. On a second full game,
+which the rules weren't set on (27 points): every pull, one false one (fixed since: nobody stood at the other line), every start
+kept as suggested, and every end 0.8 to 3.8 s after where it was then marked.
 
 **Earlier points** (lab only; `lab/earlier.js`, worked out beside the page by `lab/earlier_worker.js`): points of the same
 game you've checked say how the next one starts. Open their recordings with **Earlier points…**, or drop several at

@@ -2,7 +2,8 @@
 // the panorama beside them to check against, and adds them to the game's points.
 import {scanPlayers} from './player_scan.js';
 import {addSuggested, cantMove, markedPoint, suggestPoints} from './point_finder.js';
-import {clock} from '../src/panorama_stage.js';
+import {clock, createPanoramaStage} from '../src/panorama_stage.js';
+import {createJoinedStage} from './joined_stage.js';
 
 const $ = id => document.getElementById(id);
 
@@ -12,9 +13,11 @@ const $ = id => document.getElementById(id);
  * Returns {refresh, running}: refresh() after the files or what's going on change.
  */
 export function createFindView({files, busy, onAdd, onRun, save}) {
-  let key, found = null, items = [], abort = null, url = null, added = false;
-  let at = null, stopAt = null;   // the point being reviewed, and when its stretch of video is over
-  const video = $('find-video');
+  let key, found = null, items = [], abort = null, added = false;
+  let at = null;                      // the point being reviewed
+  let stage = null, noJoin = false;   // the picture: both lenses joined where the browser can, else one above the other
+  let time = 0, stopAt = null;        // the moment on screen (or being gone to), and when to stop playing
+  let playing = 0, framed = false;
 
   // the counts kept in this browser, so a game is looked over once: for this panorama, with these corners
   const keyOf = ({panorama, doc}) => `player-detector-lab:found:${panorama.name}:${panorama.size}:${JSON.stringify(doc.field)}`;
@@ -33,9 +36,7 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
       abort?.abort();
       key = nowKey;
       added = false;
-      if (url) URL.revokeObjectURL(url);
-      url = null;
-      video.removeAttribute('src');
+      closeStage();
       let saved = null;
       try {
         saved = JSON.parse(localStorage.getItem(key) ?? 'null');
@@ -45,7 +46,7 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
     }
     $('find-go').disabled = !now || (busy() && !abort);
     $('find-go').textContent = abort ? 'Cancel' : found ? 'Look again' : 'Suggest points';
-    if (now && at && !url) show(at);
+    if (now && at && !stage) show(at);
     else render();
   }
 
@@ -86,36 +87,121 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
     } catch { /* only means looking again next time */ }
   }
 
-  /** The video at t: playing on to `until`, or paused there without one. */
-  function goTo(t, until = null) {
-    if (!url) {
-      url = URL.createObjectURL(files().panorama);
-      video.src = url;
+  // ---- the picture
+
+  function openStage() {
+    const {panorama, fit, size} = files(), parts = {stage: $('find-stage'), canvas: $('find-canvas'), file: panorama, at_s: () => time};
+    stage = null;
+    if (!noJoin) {
+      try {
+        stage = createJoinedStage({...parts, fit, size, onLost() {
+          noJoin = true;
+          closeStage();
+          openStage();
+        }});
+      } catch (error) {
+        console.warn('The lenses can\'t be joined here', error);
+      }
     }
-    stopAt = until;
-    video.currentTime = Math.max(0, t);
-    if (until == null) video.pause();
-    else video.play().catch(() => {});
+    stage ??= createPanoramaStage({...parts, live: true});
+    stage.video.addEventListener('seeked', () => {
+      if (stage && playing === 0 && Math.abs(stage.video.currentTime - time) > 0.02) stage.seek(time);   // moved on meanwhile
+    });
+    fitOnce();
   }
 
-  const playStart = item => goTo(item.start_s, item.start_s + 9);
-  const playEnd = (item, time = item.end_s) => goTo(time - 10, time + 3);
+  function closeStage() {
+    pause();
+    stage?.close();
+    stage = null;
+    framed = false;
+  }
 
-  /** Puts a point in the player, paused at its start, or playing it. */
-  function show(item, play = null) {
+  /** The whole field, once there's room to show it (the panel may be closed). */
+  function fitOnce() {
+    if (!stage || framed || !$('find-stage').clientWidth) return;
+    framed = true;
+    stage.fitView();
+  }
+  new ResizeObserver(() => (framed ? stage?.draw() : fitOnce())).observe($('find-stage'));
+
+  function pause() {
+    cancelAnimationFrame(playing);
+    playing = 0;
+    stopAt = null;
+    stage?.video.pause();
+    $('find-play').textContent = '▶';
+  }
+
+  /** To a moment, stopped there. */
+  function goTo(t) {
+    pause();
+    if (!stage) openStage();
+    time = Math.round(Math.max(0, Math.min(found.duration_s - 0.1, t)) * 100) / 100;
+    if (!stage.video.seeking) stage.seek(time);   // else once it gets where it was going
+    renderTime();
+  }
+
+  /** Plays from the moment on screen, up to `until` if there is one, stopping right on it. */
+  function play(until = null) {
+    if (!stage) openStage();
+    const {video} = stage;
+    pause();
+    stopAt = until;
+    $('find-play').textContent = '❚❚';
+    const step = () => {
+      playing = requestAnimationFrame(step);
+      if (video.paused || video.seeking) return;
+      time = Math.round(video.currentTime * 100) / 100;
+      if (stopAt != null && time >= stopAt) return goTo(stopAt);
+      if (stage.refresh) stage.refresh();
+      else stage.draw();
+      renderTime();
+      if (video.ended) pause();
+    };
+    playing = requestAnimationFrame(step);
+    video.play().catch(pause);
+  }
+
+  function renderTime() {
+    if (!at) return;
+    const from = Math.max(0, at.start_s - 10), next = items[items.indexOf(at) + 1]?.start_s ?? found.duration_s;
+    const seek = $('find-seek');
+    seek.min = String(from);
+    seek.max = String(Math.min(next, Math.max((at.end_s ?? at.start_s + 240) + 40, time)));
+    seek.value = String(time);
+    const off = at.end_s == null ? null : time - at.end_s;
+    $('find-time').textContent = `${clock(time)}.${String(Math.floor(time * 10 % 10))}` +
+      (off == null || Math.abs(off) > 30 ? '' : Math.abs(off) < 0.05 ? ' · the end' : ` · end ${off > 0 ? '+' : '−'}${Math.abs(off).toFixed(1)} s`);
+  }
+
+  function playStart(item) {
+    goTo(item.start_s);
+    play(item.start_s + 9);
+  }
+
+  /** Up to the end, stopping on it: from there, the arrow keys find the exact moment. */
+  function playEnd(item, end = item.end_s) {
+    if (end == null) return goTo(item.start_s);
+    goTo(end - 5);
+    play(end);
+  }
+
+  /** Puts a point in the player: at its end, or playing it. */
+  function show(item, how = null) {
     at = item;
     $('find-note').textContent = '';
-    if (play) play(item);
-    else goTo(item.start_s);
+    if (how) how(item);
+    else goTo(item.end_s ?? item.start_s);
     render();
     $('find-list').children[items.indexOf(item)]?.scrollIntoView({block: 'nearest'});
   }
 
-  /** On to the next point not looked at yet, playing its start. */
+  /** On to the next point not looked at yet, playing up to its goal. */
   function goOn() {
     const next = [...items.slice(items.indexOf(at) + 1), ...items].find(item => !item.ok && !item.out && !markedPoint(files().doc.points, item));
-    if (next) return show(next, playStart);
-    video.pause();
+    if (next) return show(next, playEnd);
+    pause();
     render();
     $('find-note').textContent = 'That was the last one to check. Add them to the points when you\'re ready.';
   }
@@ -126,6 +212,7 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
       Object.assign(item, to);
       keepItems();
       render();
+      renderTime();
     }
     $('find-note').textContent = problem || (to.start_s != null ? `Starts at ${clock(to.start_s)}.` : `Ends at ${clock(to.end_s)}.`);
   }
@@ -156,7 +243,7 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
       row.classList.toggle('here', item === at);
       row.addEventListener('click', event => event.target.closest('button') || show(item));
       row.append(button(clock(item.start_s), 'Play the pull', () => show(item, playStart)), '–',
-        item.end_s == null ? ' no end seen ' : button(clock(item.end_s), 'Play the goal', () => show(item, playEnd)));
+        item.end_s == null ? ' no end seen ' : button(clock(item.end_s), 'Play up to the goal', () => show(item, playEnd)));
       const about = document.createElement('span');
       about.className = item.ok && !marked ? 'ok' : 'muted';
       about.textContent = marked ? 'in the points' : item.out ? 'left out' : item.ok ? '✓' : '';
@@ -188,10 +275,11 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
     for (const time of [item.end_s, ...item.others].filter(t => t != null).sort((a, b) => a - b)) {
       const choice = document.createElement('span');
       choice.className = 'end-choice' + (time === item.end_s ? ' suggested' : '');
-      choice.append(button(clock(time), 'Play it', () => show(item, () => playEnd(item, time))),
+      choice.append(button(clock(time), 'Play up to it', () => show(item, () => playEnd(item, time))),
         button('Goal', `The point ends at ${clock(time)}`, () => {
           at = item;
           change(item, {end_s: time, check: false});
+          goTo(time);
         }));
       line.append(choice);
     }
@@ -199,18 +287,40 @@ export function createFindView({files, busy, onAdd, onRun, save}) {
     return line;
   }
 
-  const now_s = () => Math.round(video.currentTime * 100) / 100;
-  video.addEventListener('timeupdate', () => {
-    if (stopAt == null || video.currentTime < stopAt) return;
-    stopAt = null;
-    video.pause();
-  });
   $('find-start').addEventListener('click', () => playStart(at));
   $('find-end').addEventListener('click', () => playEnd(at));
-  $('find-start-here').addEventListener('click', () => change(at, {start_s: now_s()}));
-  $('find-end-here').addEventListener('click', () => change(at, {end_s: now_s(), check: false}));
-  $('find-prev').addEventListener('click', () => show(items[items.indexOf(at) - 1]));
-  $('find-next').addEventListener('click', () => show(items[items.indexOf(at) + 1]));
+  $('find-start-here').addEventListener('click', () => change(at, {start_s: time}));
+  $('find-end-here').addEventListener('click', () => change(at, {end_s: time, check: false}));
+  const other = by => {
+    const item = items[items.indexOf(at) + by];
+    if (item) show(item);
+  };
+  $('find-prev').addEventListener('click', () => other(-1));
+  $('find-next').addEventListener('click', () => other(1));
+  $('find-play').addEventListener('click', () => (playing ? goTo(time) : play()));
+  $('find-back').addEventListener('click', () => goTo(time - 0.25));
+  $('find-on').addEventListener('click', () => goTo(time + 0.25));
+  $('find-seek').addEventListener('input', event => goTo(Number(event.target.value)));
+  $('find-whole').addEventListener('click', () => stage?.fitView());
+
+  // the keys are the review's while it was the last thing clicked (or there's no recording for them to go to)
+  let mine = false;
+  document.addEventListener('pointerdown', event => { mine = !!event.target.closest?.('#find'); }, true);
+  const press = id => () => $(id).click();
+  const KEYS = {
+    ' ': press('find-play'), s: press('find-start'), g: press('find-end'), x: press('find-end-here'), f: press('find-whole'), enter: press('find-ok'),
+    arrowup: () => other(-1), arrowdown: () => other(1), j: () => goTo(time - 5), l: () => goTo(time + 5),
+    arrowleft: event => goTo(time - (event.shiftKey ? 1 : 0.25)), arrowright: event => goTo(time + (event.shiftKey ? 1 : 0.25)),
+  };
+  document.addEventListener('keydown', event => {
+    if (!at || !stage || !$('find').open || !(mine || $('workspace').hidden) || document.querySelector('dialog[open]')) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest('select, input:not([type=range])')) return;
+    const act = KEYS[event.key.toLowerCase()];
+    if (!act) return;
+    event.preventDefault();   // space and enter are these keys here, whichever button was clicked last
+    event.stopPropagation();
+    act(event);
+  }, true);
   $('find-ok').addEventListener('click', () => {
     Object.assign(at, {ok: true, out: false, check: at.end_s == null});
     keepItems();

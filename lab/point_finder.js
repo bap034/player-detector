@@ -15,6 +15,7 @@ import * as M from '../src/points_model.js';
 export const STEP = 4;   // seconds between looks over the whole game (2 finds the same, in twice the time)
 
 const LINE = 5;          // people at a goal line that count as lined up
+const OTHERS = 2;        // people at the other line too, in the last few seconds (4 or more at every real pull so far)
 const CLEAR = 1;         // people in the middle that still count as nobody
 const RUNNING = 7;       // people in the middle once the pull is off
 const WITHIN = 12;       // s after the last still look that they must be running, and that a crowd must not follow
@@ -51,7 +52,12 @@ export function findPulls(looks, fine = []) {
     if (pulls.length && t - pulls.at(-1) < APART) pulls[pulls.length - 1] = t;
     else pulls.push(t);
   });
-  return pulls.map(t => fine.filter(look => look[0] > t && look[0] < t + STEP && linedUp(look)).at(-1)?.[0] ?? t);
+  const placed = pulls.map(t => fine.filter(look => look[0] > t && look[0] < t + STEP && linedUp(look)).at(-1)?.[0] ?? t);
+  if (!fine.length) return placed;
+  // Both teams: players bunched at one line only are play near a goal. Told by the closer looks, as the pulling team may
+  // step up to its line for the last second or two only.
+  const all = [...looks, ...fine];
+  return placed.filter(t => all.some(l => l[0] <= t && l[0] > t - 9 && Math.min(l[1], l[2]) >= OTHERS));
 }
 
 /** When a point starts, for the last look they stood still. */

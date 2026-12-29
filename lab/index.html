@@ -6,47 +6,47 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612290221">
-<link rel="stylesheet" href="lab.css?v=202612290221">
+<link rel="stylesheet" href="../src/style.css?v=202612290251">
+<link rel="stylesheet" href="lab.css?v=202612290251">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612290221",
-    "../src/clips.js": "../src/clips.js?v=202612290221",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290221",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290221",
-    "../src/detection.js": "../src/detection.js?v=202612290221",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290221",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290221",
-    "../src/game_view.js": "../src/game_view.js?v=202612290221",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290221",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612290221",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290221",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290221",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290221",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612290221",
-    "../src/points_model.js": "../src/points_model.js?v=202612290221",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290221",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612290221",
-    "../src/scanner.js": "../src/scanner.js?v=202612290221",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612290221",
-    "../src/zip.js": "../src/zip.js?v=202612290221",
-    "./checks.js": "./checks.js?v=202612290221",
-    "./earlier.js": "./earlier.js?v=202612290221",
-    "./find_view.js": "./find_view.js?v=202612290221",
-    "./jerseys.js": "./jerseys.js?v=202612290221",
-    "./joined.js": "./joined.js?v=202612290221",
-    "./joined_stage.js": "./joined_stage.js?v=202612290221",
-    "./labels.js": "./labels.js?v=202612290221",
-    "./looks.js": "./looks.js?v=202612290221",
-    "./player_scan.js": "./player_scan.js?v=202612290221",
-    "./point_end.js": "./point_end.js?v=202612290221",
-    "./point_finder.js": "./point_finder.js?v=202612290221",
-    "./replay.js": "./replay.js?v=202612290221",
-    "./solver.js": "./solver.js?v=202612290221",
-    "./subs.js": "./subs.js?v=202612290221"
+    "../src/app.js": "../src/app.js?v=202612290251",
+    "../src/clips.js": "../src/clips.js?v=202612290251",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290251",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290251",
+    "../src/detection.js": "../src/detection.js?v=202612290251",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290251",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290251",
+    "../src/game_view.js": "../src/game_view.js?v=202612290251",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290251",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612290251",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290251",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290251",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290251",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612290251",
+    "../src/points_model.js": "../src/points_model.js?v=202612290251",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290251",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612290251",
+    "../src/scanner.js": "../src/scanner.js?v=202612290251",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612290251",
+    "../src/zip.js": "../src/zip.js?v=202612290251",
+    "./checks.js": "./checks.js?v=202612290251",
+    "./earlier.js": "./earlier.js?v=202612290251",
+    "./find_view.js": "./find_view.js?v=202612290251",
+    "./jerseys.js": "./jerseys.js?v=202612290251",
+    "./joined.js": "./joined.js?v=202612290251",
+    "./joined_stage.js": "./joined_stage.js?v=202612290251",
+    "./labels.js": "./labels.js?v=202612290251",
+    "./looks.js": "./looks.js?v=202612290251",
+    "./player_scan.js": "./player_scan.js?v=202612290251",
+    "./point_end.js": "./point_end.js?v=202612290251",
+    "./point_finder.js": "./point_finder.js?v=202612290251",
+    "./replay.js": "./replay.js?v=202612290251",
+    "./solver.js": "./solver.js?v=202612290251",
+    "./subs.js": "./subs.js?v=202612290251"
   }
 }</script>
-<script type="module" src="lab.js?v=202612290221"></script>
+<script type="module" src="lab.js?v=202612290251"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -147,20 +147,31 @@
       </div>
       <div id="find-review">
         <p class="lab-row"><strong id="find-which"></strong> <span id="find-what" class="muted"></span></p>
-        <video id="find-video" controls muted playsinline></video>
+        <div class="field-stage" id="find-stage" tabindex="0"><canvas id="find-canvas"></canvas></div>
+        <div class="lab-time">
+          <button id="find-play" title="Play or pause (space)">▶</button>
+          <button id="find-back" title="Back a quarter of a second (←); a second (⇧ ←); five (J)">◀</button>
+          <button id="find-on" title="On a quarter of a second (→); a second (⇧ →); five (L)">▶︎|</button>
+          <input type="range" id="find-seek" min="0" max="1" step="0.05" value="0" aria-label="Moment of the point">
+          <span id="find-time" class="muted"></span>
+        </div>
         <p class="lab-row">
-          <button id="find-start" title="Plays the pull: from the start of the point">▶ Start</button>
-          <button id="find-end" title="Plays the goal: from 10 s before the end to 3 s after">▶ End</button>
+          <button id="find-start" title="Plays the pull (S)">Pull</button>
+          <button id="find-end" title="Plays up to the end, and stops there (G)">Goal</button>
           <button id="find-start-here" title="The point starts at the moment on screen">Starts here</button>
-          <button id="find-end-here" title="The point ends at the moment on screen">Ends here</button>
+          <button id="find-end-here" title="The point ends at the moment on screen (X)">Ends here (X)</button>
+          <button id="find-whole" title="Zoom out to the whole field (F)">Whole field</button>
         </p>
         <p class="lab-row">
-          <button id="find-ok" class="primary" title="Confirms this point and goes on to the next one to check">✓ Looks right</button>
+          <button id="find-ok" class="primary" title="Confirms this point and goes on to the next one's goal (enter)">✓ Looks right</button>
           <button id="find-out" title="Leaves this one out and goes on to the next">✕ Not a point</button>
-          <button id="find-prev" title="The point before">◀</button>
-          <button id="find-next" title="The point after">▶</button>
+          <button id="find-prev" title="The point before (↑)">↑</button>
+          <button id="find-next" title="The point after (↓)">↓</button>
           <span id="find-note" class="muted" role="status"></span>
         </p>
+        <p class="muted find-keys"><kbd>←</kbd> <kbd>→</kbd> step ¼ s, with <kbd>⇧</kbd> 1 s · <kbd>J</kbd> <kbd>L</kbd> 5 s · <kbd>space</kbd> play ·
+          <kbd>S</kbd> pull · <kbd>G</kbd> goal · <kbd>X</kbd> ends here · <kbd>enter</kbd> looks right · <kbd>↑</kbd> <kbd>↓</kbd> other points ·
+          scroll to zoom, drag to move, <kbd>F</kbd> whole field</p>
       </div>
     </div>
   </details>
