@@ -34,6 +34,7 @@ export function countLook(people, size, sure = 0.3) {
     between(endzone + 5, length - endzone - 5), between(-3, length + 3)];
 }
 
+const SWARM = 2;         // s from a goal to the crowd: ending later would have the tracker follow players through it
 const SAME = 10;          // s: a point starting this close to a suggested one is the same point
 
 const linedUp = ([, left, right, middle]) => Math.max(left, right) >= LINE && middle <= CLEAR;
@@ -86,9 +87,8 @@ export function findEnd(looks, start_s, next_s, fine = []) {
   // a pull that never got away isn't a line-up: only the stillness counts here
   const lineUp = looks.find(look => look[0] > found[0] && look[0] <= next_s + LEAD + STEP && linedUp(look))?.[0];
   const place = t => {
-    // Ending as they arrive, not at a guess of the goal before it: a point cut short loses the score, one that runs on doesn't.
     const first = fine.find(look => look[0] > t - STEP && look[0] < t && look[4] >= CROWD)?.[0] ?? t;
-    return Math.max(start_s + 1, first);
+    return Math.max(start_s + 1, first - SWARM);
   };
   const times = found.map(place);
   return {end_s: place(end), check: lineUp == null || lineUp - found[0] > SLOW, others: times.filter(t => t !== place(end)).slice(0, 4)};
@@ -131,4 +131,14 @@ export function addSuggested(doc, suggestions) {
     if (check) next = M.setNote(next, id, 'check the end');
   }
   return next;
+}
+
+/** Why a suggested point can't be moved to {start_s} or {end_s} (it would overlap another, or be over before it starts), or ''. */
+export function cantMove(items, item, change) {
+  const {start_s, end_s} = {...item, ...change};
+  if (end_s != null && end_s < start_s + 1) return 'A point has to end after it starts';
+  const others = items.filter(other => other !== item && !other.out);
+  if (others.some(other => start_s >= other.start_s && start_s < (other.end_s ?? other.start_s + 1))) return 'That\'s inside another point';
+  if (others.some(other => other.start_s > start_s && end_s != null && end_s > other.start_s)) return 'The next point starts before that';
+  return '';
 }

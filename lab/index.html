@@ -6,47 +6,47 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612290120">
-<link rel="stylesheet" href="lab.css?v=202612290120">
+<link rel="stylesheet" href="../src/style.css?v=202612290221">
+<link rel="stylesheet" href="lab.css?v=202612290221">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612290120",
-    "../src/clips.js": "../src/clips.js?v=202612290120",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290120",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290120",
-    "../src/detection.js": "../src/detection.js?v=202612290120",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290120",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290120",
-    "../src/game_view.js": "../src/game_view.js?v=202612290120",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290120",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612290120",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290120",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290120",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290120",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612290120",
-    "../src/points_model.js": "../src/points_model.js?v=202612290120",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290120",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612290120",
-    "../src/scanner.js": "../src/scanner.js?v=202612290120",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612290120",
-    "../src/zip.js": "../src/zip.js?v=202612290120",
-    "./checks.js": "./checks.js?v=202612290120",
-    "./earlier.js": "./earlier.js?v=202612290120",
-    "./find_view.js": "./find_view.js?v=202612290120",
-    "./jerseys.js": "./jerseys.js?v=202612290120",
-    "./joined.js": "./joined.js?v=202612290120",
-    "./joined_stage.js": "./joined_stage.js?v=202612290120",
-    "./labels.js": "./labels.js?v=202612290120",
-    "./looks.js": "./looks.js?v=202612290120",
-    "./player_scan.js": "./player_scan.js?v=202612290120",
-    "./point_end.js": "./point_end.js?v=202612290120",
-    "./point_finder.js": "./point_finder.js?v=202612290120",
-    "./replay.js": "./replay.js?v=202612290120",
-    "./solver.js": "./solver.js?v=202612290120",
-    "./subs.js": "./subs.js?v=202612290120"
+    "../src/app.js": "../src/app.js?v=202612290221",
+    "../src/clips.js": "../src/clips.js?v=202612290221",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290221",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290221",
+    "../src/detection.js": "../src/detection.js?v=202612290221",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290221",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290221",
+    "../src/game_view.js": "../src/game_view.js?v=202612290221",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290221",
+    "../src/line_placement.js": "../src/line_placement.js?v=202612290221",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290221",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290221",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290221",
+    "../src/person_detector.js": "../src/person_detector.js?v=202612290221",
+    "../src/points_model.js": "../src/points_model.js?v=202612290221",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290221",
+    "../src/rate_control.js": "../src/rate_control.js?v=202612290221",
+    "../src/scanner.js": "../src/scanner.js?v=202612290221",
+    "../src/stats_import.js": "../src/stats_import.js?v=202612290221",
+    "../src/zip.js": "../src/zip.js?v=202612290221",
+    "./checks.js": "./checks.js?v=202612290221",
+    "./earlier.js": "./earlier.js?v=202612290221",
+    "./find_view.js": "./find_view.js?v=202612290221",
+    "./jerseys.js": "./jerseys.js?v=202612290221",
+    "./joined.js": "./joined.js?v=202612290221",
+    "./joined_stage.js": "./joined_stage.js?v=202612290221",
+    "./labels.js": "./labels.js?v=202612290221",
+    "./looks.js": "./looks.js?v=202612290221",
+    "./player_scan.js": "./player_scan.js?v=202612290221",
+    "./point_end.js": "./point_end.js?v=202612290221",
+    "./point_finder.js": "./point_finder.js?v=202612290221",
+    "./replay.js": "./replay.js?v=202612290221",
+    "./solver.js": "./solver.js?v=202612290221",
+    "./subs.js": "./subs.js?v=202612290221"
   }
 }</script>
-<script type="module" src="lab.js?v=202612290120"></script>
+<script type="module" src="lab.js?v=202612290221"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -145,7 +145,23 @@
           <span id="find-summary" class="muted"></span></p>
         <ol id="find-list"></ol>
       </div>
-      <video id="find-video" controls muted hidden></video>
+      <div id="find-review">
+        <p class="lab-row"><strong id="find-which"></strong> <span id="find-what" class="muted"></span></p>
+        <video id="find-video" controls muted playsinline></video>
+        <p class="lab-row">
+          <button id="find-start" title="Plays the pull: from the start of the point">▶ Start</button>
+          <button id="find-end" title="Plays the goal: from 10 s before the end to 3 s after">▶ End</button>
+          <button id="find-start-here" title="The point starts at the moment on screen">Starts here</button>
+          <button id="find-end-here" title="The point ends at the moment on screen">Ends here</button>
+        </p>
+        <p class="lab-row">
+          <button id="find-ok" class="primary" title="Confirms this point and goes on to the next one to check">✓ Looks right</button>
+          <button id="find-out" title="Leaves this one out and goes on to the next">✕ Not a point</button>
+          <button id="find-prev" title="The point before">◀</button>
+          <button id="find-next" title="The point after">▶</button>
+          <span id="find-note" class="muted" role="status"></span>
+        </p>
+      </div>
     </div>
   </details>
 

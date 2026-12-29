@@ -359,17 +359,20 @@ stats, or are picked there; they're only for recording a point. A 90-minute game
 four minutes in Chrome on a recent Mac. Only how many people stood where is kept, in this browser.
 
 - **Start**: both teams stand on their goal lines with nobody in between, then run. A point starts about 4 s before.
-- **End**: the sidelines come onto the field after a goal, so about 20 people become 40. The point ends as they
-  arrive, usually 2 to 5 s after the goal, so the score isn't cut off.
+- **End**: the sidelines come onto the field after a goal, so about 20 people become 40. The point ends 2 s before
+  they arrive, close to the goal, so the tracker isn't left following players through the crowd.
 - **A crowd that play goes on after** (32 s or more) was a stoppage, such as an injury or a timeout: the point ends at
   the next one.
 - **Check the end** shows when it took more than 100 s to line up again, or nobody did: a stoppage, halftime, or the
   last point. Each time is a moment people came on: click it to see it, or **Goal** to end the point there.
+- **Review**: the panorama beside the list plays each point's pull and goal (**▶ Start**, **▶ End**, or click a time).
+  **✓ Looks right** confirms it and plays the next one; **✕ Not a point** leaves it out; **Starts here** and **Ends here** move it to the
+  moment on screen. What's been checked is kept, so it can be done in parts.
 - **Add to the points** puts them in step 2's list, leaving points already in the file as they are. **Save points
   file** downloads a new file with them, to open here again or to import in the site.
 
-Checked on a full game (27 points): every pull, no false ones, every start within 1.5 s and every end 1.5 to 5.5 s
-after the marked goal. On 16 minutes of another: all 6 pulls (and one more after the last mark), and 4 of 5 goals; at
+Checked on a full game (27 points): every pull, no false ones, every start within 1.5 s and every end from 0.3 s
+before the marked goal to 3.5 s after. On 16 minutes of another: all 6 pulls (and one more after the last mark), and 4 of 5 goals; at
 the fifth the crowd came on 24 s before the mark, which is probably late. The rules were set on the first game, so expect other
 games to do a little worse.
 

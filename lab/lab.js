@@ -354,12 +354,12 @@ function saveOwn() {
   } catch { /* still there until the page closes: Save points file keeps them */ }
 }
 
-/** Another panorama: points of the one before don't go with it, unless they were opened together. */
+/** Another panorama: points of the one before don't go with it, unless they were opened for it. */
 function panoramaOpened(file, pointsToo) {
-  const same = lab.panorama?.name === file.name && lab.panorama.size === file.size;
+  const first = !lab.panorama, same = lab.panorama?.name === file.name && lab.panorama.size === file.size;
   const theirs = lab.doc?.panorama?.name === file.name && lab.doc.panorama.size === file.size;
   lab.panorama = file;
-  if (same || theirs || pointsToo) return;
+  if (same || theirs || pointsToo || (first && lab.doc)) return;
   if (lab.doc && !lab.own) store('readwrite', s => s.delete('points')).catch(() => {});
   delete opened.points;
   lab.doc = lab.pointsData = lab.pointsHandle = null;
