@@ -396,6 +396,17 @@ the earlier points about 19 in 20 names were right; with checks confirmed withou
 game's looks don't carry over (light, camera, clothes): half right, so they aren't used. None of it is stored: earlier
 points are kept while the page is open.
 
+**The follow video** (lab only; `lab/follow.js`, beside the page in `lab/follow_worker.js`): open Veo's moving picture of the
+same game as well, and **Read the follow video** (or record a point with it open) reads how each of our players looks in it,
+where they're bigger than in the panorama. At each look `lab/follow_view.js` finds where it was pointing by matching the two
+pictures, and so who in it is who in the panorama; a person matcher (`lab/matcher.js`, `models/README.md`) turns each of our
+players' pictures into 768 numbers that come out alike for one person. The recording keeps those numbers (`seen`, about 1 kB a
+player a look: a point's recording about doubles in size), never a picture. The solver cuts the paths wherever two of ours come within 2 yards, and compares each stretch
+as a whole with the stretches marked here and with the checked points of the same game (**Earlier points**);
+`lab/recognise.js`. On ten points of two games, with five checks each: 52 of 53 crossings of two teammates told right, and
+about a quarter fewer players to put right; the two longest points gained nothing. It needs a browser with WebGPU (Chrome, Edge),
+and takes about as long as the point, or less. Without the follow video everything works as before.
+
 **The picture** (`lab/joined.js`, `lab/joined_stage.js`): Veo's panorama stacks its two lenses; the lab shows them as
 one picture, joined by the graphics chip (WebGL 2) as each frame is shown, with nothing processed ahead or saved.
 Each spot is looked up where it is on the ground, and the lenses are 7 cm apart, so they meet to about a pixel;

@@ -7,6 +7,7 @@ import {learnLooks} from './looks.js';
 import {upToEnd} from './point_end.js';
 import {ON_FIELD, withTeams} from './replay.js';
 import {createSolver} from './solver.js';
+import {looksOf} from './recognise.js';
 import {isOn, isUnnamed} from './subs.js';
 
 const PER_PLAYER = 300, PER_TEAM = 400;   // looks kept of each player, shirts of each team on each half: plenty, and quick
@@ -44,7 +45,8 @@ function centring(people) {
 const seenWell = (at, people) => { const p = at && !at.shared && !at.faint ? people[at.index] : null; return p?.look ? p : null; };
 
 /**
- * What a checked recording teaches: {start_s, shirts: {us, them: [[L, a, b, lens]]}, looks: [[id, person]]}. Plain data,
+ * What a checked recording teaches: {start_s, shirts: {us, them: [[L, a, b, lens]]}, looks: [[id, person]], seen: how they
+ * look in the follow video (recognise.js)}. Plain data,
  * so it can come from a worker (it works the point's paths out: a second or more).
  */
 export function lessonFrom(rec) {
@@ -70,7 +72,12 @@ export function lessonFrom(rec) {
     const {look, lens, expected, box} = centred(p);
     return [id, {look, lens, expected, box: {w: box.w, h: box.h, score: box.score}}];
   }));
-  return {start_s: rec.point?.start_s ?? rec.looks[0].t, shirts, looks};
+  // and how they look in the follow video, where that was read
+  const inFollow = looksOf(rec.players.map(id => [id, thin(teamed.looks.flatMap((look, l) => {
+    const at = isOn(rec, id, look.t) && placed[l].get(id), p = at && !at.shared ? look.people[at.index] : null;
+    return p?.seen ? [p.seen] : [];
+  }), PER_PLAYER)]));
+  return {start_s: rec.point?.start_s ?? rec.looks[0].t, shirts, looks, seen: inFollow};
 }
 
 /** A shirt's reading and half of the panorama → how much more likely ours than theirs (log odds), or null with too few. */
@@ -148,7 +155,7 @@ export function suggestStart(rec, lessons, line = null) {
   })}));
   const frames = [{time_s: t0, players: spots.map((spot, i) => ({player_id: slot(i), u: spot.u, v: spot.v}))}];
   const short = {...rec, looks, frames, players: spots.map((_, i) => slot(i)), subs: [], picked: true, point: {start_s: t0, end_s: looks.at(-1).t}};
-  const {placed} = createSolver(short).solve(frames);
+  const {placed} = createSolver(short, {seen: 0}).solve(frames);
   const seen = spots.map((_, i) => looks.flatMap((look, l) => {
     const p = look.t <= t0 + FIRST && seenWell(placed[l].get(slot(i)), look.people);
     return p ? [p] : [];

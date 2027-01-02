@@ -18,6 +18,8 @@ import {breaks, changeOff, changeOn, emptySpots, isOn, isUnnamed, nameSlot, play
 import {KIND, ON_FIELD, replay, withTeams, autoStart, switchTeam} from './replay.js';
 import {openFieldDialog, wireFieldDialog} from '../src/field_dialog.js';
 import {createFindView} from './find_view.js';
+import {readFollow} from './follow.js';
+import {hasSeen} from './recognise.js';
 import {isChecked, lessonFrom, sameGame, shirtsFrom, suggestStart} from './earlier.js';
 
 const $ = id => document.getElementById(id);
@@ -28,9 +30,9 @@ const COLORS = ['#e6194b', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4'
 const r2 = value => Math.round(value * 100) / 100;
 
 const lab = {
-  doc: null, panorama: null, stage: null, games: [], names: new Map(),
+  doc: null, panorama: null, follow: null, stage: null, games: [], names: new Map(),
   pointsData: null, pointsHandle: null, rec: null, teamed: null, tracked: null, result: null, base: null, options: {},
-  index: 0, selected: null, recording: null, rereading: null, solver: null, solving: null, playing: null, recHandle: null,
+  index: 0, selected: null, recording: null, rereading: null, reading: null, solver: null, solving: null, playing: null, recHandle: null,
   own: false,    // the points were started here, not opened from a file
   finder: null,  // Find the points (find_view.js)
   earlier: [],   // points to learn from, {rec, name, lesson: null until it's worked out, failed}
@@ -41,19 +43,16 @@ const lab = {
 // browser, not the file) and opens them again next time: at once if the browser still allows it, else with
 // one click on Reopen.
 
-const ORDER = ['points', 'stats', 'recording', 'panorama'];   // the order to open several in
+const ORDER = ['points', 'stats', 'recording', 'panorama', 'follow'];   // the order to open several in
 const opened = {};                                              // kind → file name, for the files line
 let problems = [];                                              // what couldn't be opened, last time
 
-/** Which kind of file this is: 'panorama', 'points', 'stats' or 'recording', with the JSON read. */
+/** Which kind of file this is: 'panorama', 'follow', 'points', 'stats' or 'recording', with the JSON read. */
 async function kindOf(file) {
   if (file.type.startsWith('video/') || /\.(mp4|m4v|mov)$/i.test(file.name)) {
-    // Veo's panorama stacks its two lenses, so it's about as tall as it's wide; the game video is 16:9
+    // Veo's panorama stacks its two lenses, so it's about as tall as it's wide; the follow video is 16:9
     const size = await videoSize(file);
-    if (size && size.height < size.width * 0.75) {
-      throw Error(`that's a ${size.width}×${size.height} video: the lab needs Veo's panorama (the whole field), not the game video`);
-    }
-    return {kind: 'panorama'};
+    return {kind: size && size.height < size.width * 0.75 ? 'follow' : 'panorama'};
   }
   let data;
   try {
@@ -156,6 +155,9 @@ const LOAD = {
     openStage();
     render();
   },
+  follow(file) {
+    lab.follow = file;
+  },
 };
 
 function showOpened() {
@@ -188,8 +190,8 @@ for (const kind of ORDER) {
     if (!window.showOpenFilePicker) return;   // the plain file input instead
     event.preventDefault();
     try {
-      const [handle] = await window.showOpenFilePicker({id: `lab-${kind}`, types: kind === 'panorama'
-        ? [{description: 'Panorama video', accept: {'video/mp4': ['.mp4', '.m4v', '.mov']}}]
+      const [handle] = await window.showOpenFilePicker({id: `lab-${kind}`, types: kind === 'panorama' || kind === 'follow'
+        ? [{description: 'Video', accept: {'video/mp4': ['.mp4', '.m4v', '.mov']}}]
         : [{description: 'JSON', accept: {'application/json': ['.json']}}]});
       await openFiles([{file: await handle.getFile(), handle}]);
     } catch (error) {
@@ -320,11 +322,16 @@ function updateButtons() {
   const canRecord = !!(lab.doc?.points.length && lab.panorama);
   renderField();
   lab.finder?.refresh();
-  $('record').disabled = (!canRecord && !lab.recording) || !!lab.rereading || !!lab.finder?.running();
+  $('record').disabled = (!canRecord && !lab.recording) || !!lab.rereading || !!lab.reading || !!lab.finder?.running();
   $('save-recording').disabled = !lab.rec || lab.rereading;
   const oldReads = !!lab.rec && (!hasShirts(lab.rec) || !hasLooks(lab.rec));
   $('reread').hidden = !oldReads && !lab.rereading;
-  $('reread').disabled = !lab.panorama || !!lab.recording;
+  $('reread').disabled = !lab.panorama || !!lab.recording || !!lab.reading;
+  $('read-follow').hidden = !lab.reading && (!lab.rec || !lab.panorama || !lab.follow || isRead(lab.rec));
+  $('read-follow').disabled = !!lab.recording || !!lab.rereading || !!lab.finder?.running();
+  $('follow-state').hidden = !lab.rec || !!lab.reading;
+  say('follow-state', !lab.rec ? '' : isRead(lab.rec) ? '✓ Knows your players from the follow video.'
+    : lab.follow && lab.panorama ? 'Reading it helps tell teammates apart after they cross.' : 'Open the follow video too (step 1) to tell teammates apart better.');
   $('new-jerseys').disabled = !!lab.rec && !hasShirts(lab.rec);
   $('jersey-hint').hidden = !oldReads;
   // the steps: done, waiting for an earlier one, or the one to do now
@@ -359,6 +366,11 @@ function panoramaOpened(file, pointsToo) {
   const first = !lab.panorama, same = lab.panorama?.name === file.name && lab.panorama.size === file.size;
   const theirs = lab.doc?.panorama?.name === file.name && lab.doc.panorama.size === file.size;
   lab.panorama = file;
+  if (!first && !same) {   // another game's follow video doesn't go with it
+    lab.follow = null;
+    delete opened.follow;
+    store('readwrite', s => s.delete('follow')).catch(() => {});
+  }
   if (same || theirs || pointsToo || (first && lab.doc)) return;
   if (lab.doc && !lab.own) store('readwrite', s => s.delete('points')).catch(() => {});
   delete opened.points;
@@ -457,7 +469,7 @@ lab.finder = createFindView({
       return null;   // corners that don't fit
     }
   },
-  busy: () => !!(lab.recording || lab.rereading),
+  busy: () => !!(lab.recording || lab.rereading || lab.reading),
   onRun: () => updateButtons(),
   onAdd(doc, duration_s) {
     if (lab.own) doc = M.setPanorama(doc, {...doc.panorama, duration_s});
@@ -528,6 +540,7 @@ async function record() {
   say('record-state', `Recorded ${looks.length} looks (${clock(looks[0].t)}–${clock(looks.at(-1).t)}). Save the recording to skip this next time.`);
   prepare();
   updateButtons();
+  if (lab.follow && !run.stop) readFollowNow();
 }
 
 /** The panorama ready to be read frame by frame: {video, canvas, ctx, k (canvas pixels per panorama pixel)}. */
@@ -612,6 +625,50 @@ async function reread() {
   $('reread').textContent = 'Reread players';
   say('record-state', message);
   if (lab.rec === rec) resplit(); else updateButtons();
+}
+
+// ---- the follow video (follow.js): how our players look in it, kept in the recording as numbers (recognise.js)
+
+/** Whether the follow video has been read for the team followed now. */
+const isRead = rec => hasSeen(rec) && (rec.seen_for ?? 'us') === (rec.following ?? 'us');
+
+$('read-follow').addEventListener('click', () => (lab.reading ? lab.reading.abort() : readFollowNow()));
+
+/** Takes about as long as the point; the tracking can be checked meanwhile. */
+async function readFollowNow() {
+  const rec = lab.rec, run = lab.reading = new AbortController();
+  $('read-follow').textContent = 'Stop reading';
+  updateButtons();
+  say('record-state', 'Getting ready to read the follow video…');
+  let message;
+  try {
+    const {looks, matched, of} = await readFollow({panorama: lab.panorama, follow: lab.follow, rec: lab.tracked, signal: run.signal,
+      startWorker: () => startWorker('follow_worker.js', FOLLOW_FILES),
+      onProgress(done, all, {secondsLeft}) {
+        say('record-state', `Reading the follow video… ${done} of ${all} looks${secondsLeft == null ? '' : `, ${secondsLeft < 50 ? `${Math.ceil(secondsLeft / 10) * 10} s` : `${Math.round(secondsLeft / 60)} min`} left`}. You can go on checking.`);
+      }});
+    rec.looks.forEach((look, l) => {
+      for (const p of look.people) delete p.seen;
+      for (const [i, seen] of looks[l] ?? []) look.people[i].seen = seen;   // none after the point's end
+    });
+    rec.seen_for = rec.following ?? 'us';
+    const times = looks.reduce((sum, list) => sum + list.length, 0);
+    message = !times ? 'None of your players could be made out in the follow video: nothing changed.'
+      : `Follow video read${matched < of * 0.9 ? ` (it lined up at ${matched} of ${of} looks)` : ''}. Save the recording to keep it.`;
+  } catch (error) {
+    message = error.name === 'AbortError' ? 'Stopped reading the follow video: nothing changed.' : `Couldn't read the follow video: ${error.message}${/[.?]$/.test(error.message) ? '' : '.'}`;
+  }
+  lab.reading = null;
+  $('read-follow').textContent = 'Read the follow video';
+  say('record-state', message);
+  updateButtons();
+  if (lab.rec === rec && hasSeen(rec)) recogniseAgain();
+}
+
+/** More is known about how players look: the paths are worked out again, after the marking if that's going on. */
+function recogniseAgain() {
+  lab.stale = true;
+  if (lab.pending == null) rerun();
 }
 
 /**
@@ -772,7 +829,9 @@ function learnFrom(rec, name) {
   lab.earlier = lab.earlier.filter(other => startOf(other.rec) !== startOf(rec) || !sameGame(other.rec, rec)).concat(entry);
   askEarlier({learn: rec}).then(lesson => { entry.lesson = lesson; }, error => { entry.failed = error.message; }).then(() => {
     showEarlier();
-    if (lab.earlier.includes(entry)) findLine();
+    if (!lab.earlier.includes(entry)) return;
+    findLine();
+    if (entry.lesson?.seen?.length && lab.rec && hasSeen(lab.rec) && earlierNow().includes(entry)) recogniseAgain();
   });
   showEarlier();
   return true;
@@ -843,7 +902,7 @@ function namelessSpots(t) {
   return lab.rec.spots.filter(spot => !marks.some(p => Math.hypot(p.u - spot.u, p.v - spot.v) < 0.6));
 }
 
-const EARLIER_FILES = ['earlier_worker.js', 'earlier.js', 'point_end.js', 'replay.js', 'solver.js', 'subs.js', 'looks.js', 'jerseys.js', '../src/field_calibration.js', '../src/line_placement.js'];
+const EARLIER_FILES = ['earlier_worker.js', 'earlier.js', 'point_end.js', 'replay.js', 'solver.js', 'subs.js', 'looks.js', 'recognise.js', 'jerseys.js', '../src/field_calibration.js', '../src/line_placement.js'];
 const asked = new Map();   // job → {resolve, reject, work}
 let earlierStart = null, earlierJob = 0;
 
@@ -880,7 +939,8 @@ const marksNow = () => JSON.stringify(lab.rec.frames.map(f => [f.time_s, f.playe
 
 /** Everyone seen, in teams; and what is tracked: the same up to the point's end. */
 function resetTracked() {
-  lab.teamed = splitNow();
+  lab.stale = false;
+  lab.teamed = {...splitNow(), before: lessonsNow().map(lesson => lesson.seen ?? []).filter(seen => seen.length)};
   lab.learnedFrom = marksNow();
   lab.tracked = upToEnd(lab.teamed);
   lab.solver = null;
@@ -908,7 +968,7 @@ function waitToWorkOut() {
 function rerun() {
   if (!lab.teamed) return;
   lab.pending = null;
-  if (lab.teamed.unread && lab.learnedFrom !== marksNow()) resetTracked();
+  if (lab.stale || (lab.teamed.unread && lab.learnedFrom !== marksNow())) resetTracked();
   dropSolving();
   lab.tracked.frames = upToEnd(lab.rec).frames;
   const correct = $('correct').checked, fill = $('fill').checked;
@@ -951,7 +1011,8 @@ function startSolving(fresh) {
   });
 }
 
-const WORKER_FILES = ['solver_worker.js', 'solver.js', 'subs.js', 'looks.js', 'jerseys.js', '../src/field_calibration.js', '../src/line_placement.js'];
+const WORKER_FILES = ['solver_worker.js', 'solver.js', 'subs.js', 'looks.js', 'recognise.js', 'jerseys.js', '../src/field_calibration.js', '../src/line_placement.js'];
+const FOLLOW_FILES = ['follow_worker.js', 'follow_view.js', 'matcher.js', 'packed_model.js', 'recognise.js', '../src/person_detector.js', '../src/detection.js', '../src/field_calibration.js'];
 let workerStart = null;
 
 /** A module worker from its file and all the files it loads, or null where there can't be one. */

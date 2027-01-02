@@ -6,47 +6,50 @@
 <title>Player Detector: tracking lab</title>
 <meta name="robots" content="noindex">
 <!-- release:begin (written by npm run release) -->
-<link rel="stylesheet" href="../src/style.css?v=202612290251">
-<link rel="stylesheet" href="lab.css?v=202612290251">
+<link rel="stylesheet" href="../src/style.css?v=202701020504">
+<link rel="stylesheet" href="lab.css?v=202701020504">
 <script type="importmap">{
   "imports": {
-    "../src/app.js": "../src/app.js?v=202612290251",
-    "../src/clips.js": "../src/clips.js?v=202612290251",
-    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202612290251",
-    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202612290251",
-    "../src/detection.js": "../src/detection.js?v=202612290251",
-    "../src/field_calibration.js": "../src/field_calibration.js?v=202612290251",
-    "../src/field_dialog.js": "../src/field_dialog.js?v=202612290251",
-    "../src/game_view.js": "../src/game_view.js?v=202612290251",
-    "../src/line_dialog.js": "../src/line_dialog.js?v=202612290251",
-    "../src/line_placement.js": "../src/line_placement.js?v=202612290251",
-    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202612290251",
-    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202612290251",
-    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202612290251",
-    "../src/person_detector.js": "../src/person_detector.js?v=202612290251",
-    "../src/points_model.js": "../src/points_model.js?v=202612290251",
-    "../src/pull_detector.js": "../src/pull_detector.js?v=202612290251",
-    "../src/rate_control.js": "../src/rate_control.js?v=202612290251",
-    "../src/scanner.js": "../src/scanner.js?v=202612290251",
-    "../src/stats_import.js": "../src/stats_import.js?v=202612290251",
-    "../src/zip.js": "../src/zip.js?v=202612290251",
-    "./checks.js": "./checks.js?v=202612290251",
-    "./earlier.js": "./earlier.js?v=202612290251",
-    "./find_view.js": "./find_view.js?v=202612290251",
-    "./jerseys.js": "./jerseys.js?v=202612290251",
-    "./joined.js": "./joined.js?v=202612290251",
-    "./joined_stage.js": "./joined_stage.js?v=202612290251",
-    "./labels.js": "./labels.js?v=202612290251",
-    "./looks.js": "./looks.js?v=202612290251",
-    "./player_scan.js": "./player_scan.js?v=202612290251",
-    "./point_end.js": "./point_end.js?v=202612290251",
-    "./point_finder.js": "./point_finder.js?v=202612290251",
-    "./replay.js": "./replay.js?v=202612290251",
-    "./solver.js": "./solver.js?v=202612290251",
-    "./subs.js": "./subs.js?v=202612290251"
+    "../src/app.js": "../src/app.js?v=202701020504",
+    "../src/clips.js": "../src/clips.js?v=202701020504",
+    "../src/decode_scan_worker.js": "../src/decode_scan_worker.js?v=202701020504",
+    "../src/decode_scanner.js": "../src/decode_scanner.js?v=202701020504",
+    "../src/detection.js": "../src/detection.js?v=202701020504",
+    "../src/field_calibration.js": "../src/field_calibration.js?v=202701020504",
+    "../src/field_dialog.js": "../src/field_dialog.js?v=202701020504",
+    "../src/game_view.js": "../src/game_view.js?v=202701020504",
+    "../src/line_dialog.js": "../src/line_dialog.js?v=202701020504",
+    "../src/line_placement.js": "../src/line_placement.js?v=202701020504",
+    "../src/mp4_clip.js": "../src/mp4_clip.js?v=202701020504",
+    "../src/mp4_demux.js": "../src/mp4_demux.js?v=202701020504",
+    "../src/panorama_stage.js": "../src/panorama_stage.js?v=202701020504",
+    "../src/person_detector.js": "../src/person_detector.js?v=202701020504",
+    "../src/points_model.js": "../src/points_model.js?v=202701020504",
+    "../src/pull_detector.js": "../src/pull_detector.js?v=202701020504",
+    "../src/rate_control.js": "../src/rate_control.js?v=202701020504",
+    "../src/scanner.js": "../src/scanner.js?v=202701020504",
+    "../src/stats_import.js": "../src/stats_import.js?v=202701020504",
+    "../src/zip.js": "../src/zip.js?v=202701020504",
+    "./checks.js": "./checks.js?v=202701020504",
+    "./earlier.js": "./earlier.js?v=202701020504",
+    "./find_view.js": "./find_view.js?v=202701020504",
+    "./follow.js": "./follow.js?v=202701020504",
+    "./follow_view.js": "./follow_view.js?v=202701020504",
+    "./jerseys.js": "./jerseys.js?v=202701020504",
+    "./joined.js": "./joined.js?v=202701020504",
+    "./joined_stage.js": "./joined_stage.js?v=202701020504",
+    "./labels.js": "./labels.js?v=202701020504",
+    "./looks.js": "./looks.js?v=202701020504",
+    "./player_scan.js": "./player_scan.js?v=202701020504",
+    "./point_end.js": "./point_end.js?v=202701020504",
+    "./point_finder.js": "./point_finder.js?v=202701020504",
+    "./recognise.js": "./recognise.js?v=202701020504",
+    "./replay.js": "./replay.js?v=202701020504",
+    "./solver.js": "./solver.js?v=202701020504",
+    "./subs.js": "./subs.js?v=202701020504"
   }
 }</script>
-<script type="module" src="lab.js?v=202612290251"></script>
+<script type="module" src="lab.js?v=202701020504"></script>
 <!-- release:end -->
 </head>
 <body>
@@ -68,6 +71,10 @@
         <span class="have" id="have-panorama"></span>
         <label class="button">Panorama… <input type="file" id="panorama-file" accept="video/*" hidden></label>
         <span class="muted">Veo's panorama of the game: the one showing the whole field.</span>
+
+        <span class="have" id="have-follow"></span>
+        <label class="button">Follow video… <input type="file" id="follow-file" accept="video/*" hidden></label>
+        <span class="muted">Optional: Veo's moving picture of the same game. Players are bigger in it, so teammates are told apart better.</span>
 
         <span class="have" id="have-points"></span>
         <label class="button">Points export… <input type="file" id="points-file" accept=".json,application/json" hidden></label>
@@ -104,8 +111,10 @@
         <button id="record" class="primary" disabled>Record the point</button>
         <button id="save-recording" disabled>Save recording</button>
         <button id="reread" hidden title="Reads everyone's jersey and look again from the panorama. Your marks stay.">Reread players</button>
+        <button id="read-follow" hidden title="Reads how each of your players looks in the follow video. Your marks stay.">Read the follow video</button>
         <span id="record-state" class="muted"></span>
       </p>
+      <p id="follow-state" class="muted" hidden></p>
     </li>
 
     <li id="step-review" class="lab-step">

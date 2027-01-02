@@ -8,6 +8,7 @@ import * as F from '../src/field_calibration.js';
 import {PERSON_YARDS} from '../src/line_placement.js';
 import {learnLooks} from './looks.js';
 import {learnStrangers} from './jerseys.js';
+import {gather, hasSeen, recognise} from './recognise.js';
 
 // What makes a path cheap or dear. Found on one marked point, each half tuned and checked on the other.
 export const SOLVER = {
@@ -52,6 +53,9 @@ export const SOLVER = {
   looks: 0.15,      // weight of what a player looks like (see looks.js)
   looksMax: 6,
   looksFor: 6,      // seconds either side of their marks that it's learned from (see looksFrom)
+  seen: 6,          // weight of who they look like in the follow video, over a stretch of a path (see recognise.js)
+  seenMost: 4,      // log odds that counts for, at most
+  seenTimes: 3,     // times over the paths are worked out with it, each going by the ones before
 };
 
 /**
@@ -423,6 +427,12 @@ function looksFrom(g, o, paths, pins) {
   return out;
 }
 
+/** Two sets of costs (Map id → [cost per person]) as one; either may be null. */
+function added(a, b) {
+  if (!a || !b) return a ?? b;
+  return new Map([...a].map(([id, costs]) => [id, costs.map((c, n) => c + b.get(id)[n])]));
+}
+
 const LINE = 1;       // yards past the line: where someone outside the field is kept, as they aren't followed there
 const STAYED = 2;     // yards: marked this close together, with no box at one of them, they were down in between
 const SHORT = 0.75;   // of a standing player's height: the box of someone who's down
@@ -498,6 +508,7 @@ export function lying(rec, frames, lookAt, lastOn = () => Infinity, o = SOLVER) 
 export function createSolver(rec, options = {}) {
   const o = {...SOLVER, ...options};
   let g = buildGraph(rec, o), spots = '[]', lies = [];
+  const recognising = o.seen && hasSeen(rec), before = recognising ? gather(rec.before) : null;
   const lookAt = new Map(rec.looks.map((look, l) => [Math.round(look.t * 1000), l]));
   const last = rec.looks.length - 1;
   /** The last look a player on at look l is on for. */
@@ -561,8 +572,11 @@ export function createSolver(rec, options = {}) {
       takeIn(frames);
       const pins = settle(g, o, withLying(pinsFrom(frames)), last);
       let paths = bargain(g, o, pins, knownColour(g, o, pins, null), 0, last);
-      looks = o.looks ? looksFrom(g, o, paths, pins) : null;
-      if (looks) paths = bargain(g, o, pins, knownColour(g, o, pins, looks), 0, last);
+      for (let k = 0; k < (recognising ? o.seenTimes : 1); k++) {
+        looks = o.looks ? looksFrom(g, o, paths, pins) : null;
+        if (recognising) looks = added(looks, recognise(g, paths, pins, {before, weight: o.seen, most: o.seenMost}));
+        if (looks) paths = bargain(g, o, pins, knownColour(g, o, pins, looks), 0, last);
+      }
       const placed = rec.looks.map(() => new Map()), carried = rec.looks.map(() => new Map());
       const uses = new Map();
       const box = n => g.people[n].l * 1000 + g.people[n].index;   // two in one tall box share it as well

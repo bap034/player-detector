@@ -56,8 +56,9 @@ function inputFor(ort, frame, region) {
 /**
  * People in `frame` (a canvas) inside `areas` ([{x, y, w, h}]), each covered by overlapping tiles of the
  * model's size: [{x, y, w, h, score}] in frame pixels. onProgress(done, total) after each tile.
+ * overlap: how much two boxes may overlap and both stay (suppress's limit and inside), if not as usual.
  */
-export async function detectPeople(frame, areas, {threshold = 0.3, onProgress = () => {}} = {}) {
+export async function detectPeople(frame, areas, {threshold = 0.3, overlap = [], onProgress = () => {}} = {}) {
   const {ort, session} = await loadDetector();
   const bounds = {x: 0, y: 0, w: frame.width, h: frame.height};
   const tiles = areas.flatMap(area => D.tilesOver(area, SIZE, {
@@ -73,5 +74,5 @@ export async function detectPeople(frame, areas, {threshold = 0.3, onProgress = 
     tensor.dispose?.();
     onProgress(index + 1, tiles.length);
   }
-  return D.suppress(boxes);
+  return D.suppress(boxes, ...overlap);
 }

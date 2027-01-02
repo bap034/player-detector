@@ -34,22 +34,26 @@ test('the page loads the app through the import map, not a script src', () => {
 test('the lab is stamped too: every file it loads carries the version', () => {
   const page = `<head>\n${BEGIN}\n${END}\n</head>`;
   const stamped = stamp(page, '7', ['a.js'], labBlock);
-  for (const file of ['../src/style.css?v=7', 'lab.css?v=7', '../src/a.js?v=7', './checks.js?v=7', './earlier.js?v=7', './find_view.js?v=7', './player_scan.js?v=7', './point_finder.js?v=7', './jerseys.js?v=7', './joined.js?v=7', './joined_stage.js?v=7', './labels.js?v=7', './looks.js?v=7', './point_end.js?v=7', './solver.js?v=7', './subs.js?v=7', './replay.js?v=7', 'src="lab.js?v=7"']) {
+  for (const file of ['../src/style.css?v=7', 'lab.css?v=7', '../src/a.js?v=7', './checks.js?v=7', './earlier.js?v=7', './find_view.js?v=7', './follow.js?v=7', './follow_view.js?v=7', './recognise.js?v=7', './player_scan.js?v=7', './point_finder.js?v=7', './jerseys.js?v=7', './joined.js?v=7', './joined_stage.js?v=7', './labels.js?v=7', './looks.js?v=7', './point_end.js?v=7', './solver.js?v=7', './subs.js?v=7', './replay.js?v=7', 'src="lab.js?v=7"']) {
     assert.ok(stamped.includes(file), file);
   }
   assert.equal(stamp(stamped, '8', ['a.js'], labBlock), stamp(page, '8', ['a.js'], labBlock));
 });
 
 test('the lab asks afresh for every file its worker loads, as the import map does not reach into it', () => {
-  const lab = new URL('../lab/', import.meta.url), needed = new Set();
+  const lab = new URL('../lab/', import.meta.url), page = readFileSync(new URL('lab.js', lab), 'utf8');
+  let needed;
   const visit = url => {
     if (needed.has(url.href)) return;
     needed.add(url.href);
     for (const [, from] of readFileSync(url, 'utf8').matchAll(/^import [^;]*? from '(.+?)';/gm)) visit(new URL(from, url));
   };
-  visit(new URL('solver_worker.js', lab));
-  const [, list] = readFileSync(new URL('lab.js', lab), 'utf8').match(/const WORKER_FILES = \[(.*?)\];/);
-  assert.deepEqual(list.split(', ').map(name => new URL(name.slice(1, -1), lab).href).sort(), [...needed].sort());
+  for (const [worker, files] of [['solver_worker.js', 'WORKER_FILES'], ['earlier_worker.js', 'EARLIER_FILES'], ['follow_worker.js', 'FOLLOW_FILES']]) {
+    needed = new Set();
+    visit(new URL(worker, lab));
+    const [, list] = page.match(new RegExp(`const ${files} = \\[(.*?)\\];`));
+    assert.deepEqual(list.split(', ').map(name => new URL(name.slice(1, -1), lab).href).sort(), [...needed].sort(), worker);
+  }
 });
 
 test('the lab marks the field in the same dialog as the site', () => {
